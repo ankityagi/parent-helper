@@ -1,0 +1,148 @@
+"""The alpha app: WhatsApp webhook, Drive connect, and (later) the daily reminder job."""
+
+import html
+from dataclasses import dataclass, field
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+
+from app import replies
+from app.config import Settings, get_settings
+from app.drive import folder_url, sheet_url
+from app.family import Family, GoogleFamily, SeenMessages
+from app.google_auth import GoogleOAuth, check_state, make_state
+from app.log import log_event
+from app.state import MemoryStateStore, SecretManagerStateStore, StateStore
+from app.whatsapp import (
+    IncomingMessage,
+    Messenger,
+    WhatsAppClient,
+    parse_messages,
+    verify_signature,
+)
+
+
+@dataclass
+class Services:
+    settings: Settings
+    messenger: Messenger
+    family: Family
+    seen: SeenMessages = field(default_factory=SeenMessages)
+    told_strangers: set[str] = field(default_factory=set)
+
+
+def build_services(settings: Settings) -> Services:
+    store: StateStore
+    if settings.state_backend == "memory":
+        store = MemoryStateStore()
+    else:
+        store = SecretManagerStateStore(settings.gcp_project, settings.state_secret_id)
+    oauth = GoogleOAuth(
+        settings.google_client_id,
+        settings.google_client_secret.get_secret_value(),
+        f"{settings.public_base_url.rstrip('/')}/oauth/callback",
+    )
+    messenger = WhatsAppClient(
+        settings.whatsapp_access_token.get_secret_value(),
+        settings.whatsapp_phone_number_id,
+        settings.graph_api_version,
+    )
+    return Services(settings=settings, messenger=messenger, family=GoogleFamily(oauth, store))
+
+
+def handle_message(services: Services, message: IncomingMessage) -> None:
+    """Runs after the webhook has answered Meta. Message text never leaves memory."""
+    if not services.seen.first_time(message.id):
+        log_event("message_duplicate", wa_message_id=message.id)
+        return
+    if message.group_id:
+        # Groups arrive in Phase 2, once the number has Official Business Account status.
+        log_event("group_message_ignored", wa_message_id=message.id)
+        return
+    members = services.family.members()
+    if members is None:
+        log_event("vault_not_connected", severity="WARNING", wa_message_id=message.id)
+        return
+    member = members.get(message.sender)
+    log_event(
+        "message_received",
+        wa_message_id=message.id,
+        message_type=message.type,
+        known_sender=member is not None,
+        member_role=member.role if member else None,
+    )
+    if member is None:
+        if message.sender not in services.told_strangers:
+            services.told_strangers.add(message.sender)
+            services.messenger.send_text(message.sender, replies.STRANGER)
+        return
+    services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))
+
+
+def create_app(services: Services | None = None) -> FastAPI:
+    app = FastAPI(title="Parent Helper", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def svc() -> Services:
+        if services is not None:
+            return services
+        if not hasattr(app.state, "services"):
+            app.state.services = build_services(get_settings())
+        built: Services = app.state.services
+        return built
+
+    @app.get("/healthz", response_class=PlainTextResponse)
+    def healthz() -> str:
+        return "ok"
+
+    @app.get("/webhook", response_class=PlainTextResponse)
+    def verify_webhook(
+        mode: str = Query("", alias="hub.mode"),
+        token: str = Query("", alias="hub.verify_token"),
+        challenge: str = Query("", alias="hub.challenge"),
+    ) -> str:
+        expected = svc().settings.whatsapp_verify_token.get_secret_value()
+        if mode == "subscribe" and token == expected:
+            return challenge
+        raise HTTPException(status_code=403)
+
+    @app.post("/webhook")
+    async def receive_webhook(request: Request, background: BackgroundTasks) -> dict[str, str]:
+        services_ = svc()
+        body = await request.body()
+        secret = services_.settings.whatsapp_app_secret.get_secret_value()
+        if not verify_signature(secret, body, request.headers.get("x-hub-signature-256")):
+            log_event("webhook_bad_signature", severity="WARNING", http_status=401)
+            raise HTTPException(status_code=401)
+        messages = parse_messages(await request.json())
+        for message in messages:
+            background.add_task(handle_message, services_, message)
+        log_event("webhook_received", count=len(messages))
+        return {"status": "ok"}
+
+    @app.get("/connect")
+    def connect(key: str = "") -> RedirectResponse:
+        admin_key = svc().settings.admin_connect_key.get_secret_value()
+        if not key or key != admin_key:
+            raise HTTPException(status_code=403)
+        return RedirectResponse(svc().family.connect_url(make_state(admin_key)))
+
+    @app.get("/oauth/callback", response_class=HTMLResponse)
+    def oauth_callback(code: str = "", state: str = "", error: str = "") -> str:
+        admin_key = svc().settings.admin_connect_key.get_secret_value()
+        if error or not code or not check_state(admin_key, state):
+            raise HTTPException(status_code=400, detail="Google sign-in did not complete")
+        vault = svc().family.finish_connect(code)
+        log_event("drive_connected", action="connect")
+        folder = html.escape(folder_url(vault.folder_id))
+        index = html.escape(sheet_url(vault.sheet_id))
+        return (
+            "<h1>Family Vault connected</h1>"
+            f'<p>Your documents will go in <a href="{folder}">the Family Vault folder</a>.</p>'
+            f'<p>Next, add everyone to the Members tab of <a href="{index}">the Family Index</a>'
+            " (name, WhatsApp number with country code, role, language).</p>"
+        )
+
+    return app
+
+
+app = create_app()
