@@ -1,3 +1,4 @@
+import datetime as dt
 import hashlib
 import hmac
 import json
@@ -7,26 +8,38 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.llm import Extraction
 from app.main import Services, create_app
 from app.sheet import Member
 from app.state import VaultState
+from app.whatsapp import Media, MediaTooLarge
 
 APP_SECRET = "test-app-secret"
 ADMIN_KEY = "test-admin-key"
 
 
 class FakeMessenger:
-    def __init__(self) -> None:
+    def __init__(self, media: Media | None = None) -> None:
         self.sent: list[tuple[str, str]] = []
+        self.media = media or Media(data=b"%PDF-1.7 fake", mime_type="application/pdf")
+        self.downloads: list[str] = []
 
     def send_text(self, to: str, body: str) -> None:
         self.sent.append((to, body))
+
+    def download_media(self, media_id: str, max_bytes: int) -> Media:
+        self.downloads.append(media_id)
+        if len(self.media.data) > max_bytes:
+            raise MediaTooLarge
+        return self.media
 
 
 class FakeFamily:
     def __init__(self, members: dict[str, Member] | None) -> None:
         self._members = members
         self.codes: list[str] = []
+        self.stored = []
+        self.rows = {}
 
     def connect_url(self, state: str) -> str:
         return f"https://accounts.example/auth?state={state}"
@@ -37,6 +50,36 @@ class FakeFamily:
 
     def members(self) -> dict[str, Member] | None:
         return self._members
+
+    stored: list[tuple[str, str, str, bytes]]
+    rows: dict[str, list[list[str]]]
+
+    def store_file(self, person: str, name: str, mime: str, data: bytes) -> tuple[str, str]:
+        self.stored.append((person, name, mime, data))
+        return "file-1", "https://drive.google.com/file/d/file-1/view"
+
+    def append_rows(self, tab: str, rows: list[list[str]]) -> None:
+        self.rows.setdefault(tab, []).extend(rows)
+
+
+class FakeExtractor:
+    def __init__(self, result: Extraction) -> None:
+        self.result = result
+        self.calls: list[dict[str, Any]] = []
+
+    def extract(
+        self,
+        data: bytes,
+        mime: str,
+        people: list[str],
+        caption: str | None,
+        filename: str | None,
+        today: dt.date,
+    ) -> Extraction:
+        self.calls.append(
+            {"mime": mime, "people": people, "caption": caption, "filename": filename}
+        )
+        return self.result
 
 
 def make_settings() -> Settings:
@@ -107,3 +150,22 @@ def text_payload(sender: str, text: str, message_id: str = "wamid.1") -> dict[st
             }
         ],
     }
+
+
+def document_payload(
+    sender: str,
+    message_id: str = "wamid.doc",
+    msg_type: str = "document",
+    caption: str | None = "Papa ki LIC",
+) -> dict[str, Any]:
+    payload = text_payload(sender, "", message_id)
+    msg = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    msg.pop("text")
+    msg["type"] = msg_type
+    media: dict[str, Any] = {"id": "media-7", "mime_type": "application/pdf"}
+    if msg_type == "document":
+        media["filename"] = "scan_0042.pdf"
+    if caption:
+        media["caption"] = caption
+    msg[msg_type] = media
+    return payload

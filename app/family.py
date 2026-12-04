@@ -12,10 +12,16 @@ from app.state import StateStore, VaultState
 MEMBERS_CACHE_SECONDS = 300
 
 
+class VaultNotConnected(Exception):
+    """Drive hasn't been linked yet (or the link was lost)."""
+
+
 class Family(Protocol):
     def connect_url(self, state: str) -> str: ...
     def finish_connect(self, code: str) -> VaultState: ...
     def members(self) -> dict[str, Member] | None: ...
+    def store_file(self, person: str, name: str, mime: str, data: bytes) -> tuple[str, str]: ...
+    def append_rows(self, tab: str, rows: list[list[str]]) -> None: ...
 
 
 class GoogleFamily:
@@ -26,6 +32,7 @@ class GoogleFamily:
         self._store = store
         self._members: dict[str, Member] | None = None
         self._members_loaded_at = 0.0
+        self._person_folders: dict[str, str] = {}
 
     def connect_url(self, state: str) -> str:
         return self._oauth.authorization_url(state)
@@ -43,7 +50,29 @@ class GoogleFamily:
             state = VaultState(refresh_token=refresh_token, folder_id=folder_id, sheet_id=sheet_id)
         self._store.save(state)
         self._members = None
+        self._person_folders.clear()
         return state
+
+    def _state(self) -> VaultState:
+        state = self._store.load()
+        if state is None:
+            raise VaultNotConnected
+        return state
+
+    def store_file(self, person: str, name: str, mime: str, data: bytes) -> tuple[str, str]:
+        """Upload into the person's subfolder of the Vault. Returns (file id, link)."""
+        state = self._state()
+        drive_api, _ = self._oauth.services(state.refresh_token)
+        folder_id = self._person_folders.get(person)
+        if folder_id is None:
+            folder_id = drive.find_or_create_folder(drive_api, person, state.folder_id)
+            self._person_folders[person] = folder_id
+        return drive.upload_file(drive_api, folder_id, name, mime, data)
+
+    def append_rows(self, tab: str, rows: list[list[str]]) -> None:
+        state = self._state()
+        _, sheets_api = self._oauth.services(state.refresh_token)
+        sheet.append_rows(sheets_api, state.sheet_id, tab, rows)
 
     def members(self) -> dict[str, Member] | None:
         """Members from the Sheet, cached for a few minutes. None until Drive is linked."""

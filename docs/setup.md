@@ -52,7 +52,50 @@ for `send_failed` and its `error_code`:
 - No `webhook_received` line at all: the WABA isn't subscribed to the app (step 5),
   the webhook isn't subscribed to `messages`, or the URL is wrong. `webhook_bad_signature` means the app secret doesn't match.
 
-Turn `ECHO_MODE` off once Google is connected (section 5).
+Turn `ECHO_MODE` off once Google is connected (next section).
+
+## 0b. File documents from your laptop
+
+Keeps the same laptop + tunnel setup as the echo test. About 15 minutes.
+
+1. In [Google Cloud console](https://console.cloud.google.com), create a project and
+   enable the **Google Drive API** and **Google Sheets API** (APIs & Services > Library).
+2. **OAuth consent screen**: External, publishing status **Testing**. Add the Google
+   account that should own the family's documents as a **test user**. Add only the
+   scope `.../auth/drive.file`.
+3. **Credentials > Create credentials > OAuth client ID**, type **Web application**.
+   Authorized redirect URI: `http://localhost:8080/oauth/callback`. Google allows
+   plain `http` for localhost, so the tunnel isn't involved here.
+4. Get a Claude API key at [console.anthropic.com](https://console.anthropic.com)
+   (Settings > API keys). Claude Haiku reads each document to fill in the Index row;
+   the file is sent to the Claude API for that one request.
+5. In `.env`:
+
+   ```sh
+   ECHO_MODE=false
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   ANTHROPIC_API_KEY=...
+   ADMIN_CONNECT_KEY=<any random string>
+   PUBLIC_BASE_URL=http://localhost:8080
+   STATE_BACKEND=file   # keeps the Drive link across restarts in .vault-state.json (gitignored)
+   ```
+
+6. Restart the app, then open `http://localhost:8080/connect?key=<ADMIN_CONNECT_KEY>`
+   in your browser and sign in with that Google account. Google warns that the app
+   isn't verified; that's expected in Testing mode (Advanced > continue).
+   The app creates a **Family Vault** folder and a **Family Index** Sheet in that
+   account's My Drive. It can't see anything else in your Drive.
+7. Open the Family Index, go to the **Members** tab, and add a row per person:
+   name, WhatsApp number with country code (e.g. `+91 98xxx xxxxx`), role, language.
+   Use the same numbers you added as test recipients in Meta.
+8. Forward a PDF or a photo of a document to the test number. Within a few seconds you
+   should get "Filed: <title>, <person>", the file in `Family Vault/<person>/`, and
+   new rows in the Documents and Dates tabs marked `pending`.
+
+If it says "Sorry, I couldn't file that", look for `intake_failed` in the logs: its
+`error_type` names what broke (for example `RefreshError` means the Google sign-in
+expired: open `/connect` again).
 
 ## 1. Meta and WhatsApp (start now)
 
@@ -94,7 +137,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 ```sh
 # For the echo test only the three whatsapp-* secrets are needed.
 for s in whatsapp-verify-token whatsapp-app-secret whatsapp-access-token \
-         google-client-secret admin-connect-key; do
+         google-client-secret admin-connect-key anthropic-api-key; do
   gcloud secrets create "$s" --replication-policy=automatic
 done
 printf '%s' 'the-value' | gcloud secrets versions add whatsapp-app-secret --data-file=-
@@ -123,7 +166,7 @@ afterwards, which needs the CPU to stay on after the response.
 gcloud run deploy parent-helper --source . --region asia-south1 \
   --allow-unauthenticated --no-cpu-throttling --min-instances 0 --max-instances 2 \
   --set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,GOOGLE_CLIENT_ID=...,PUBLIC_BASE_URL=https://...,GCP_PROJECT=parent-helper-alpha" \
-  --set-secrets "WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,WHATSAPP_APP_SECRET=whatsapp-app-secret:latest,WHATSAPP_ACCESS_TOKEN=whatsapp-access-token:latest,GOOGLE_CLIENT_SECRET=google-client-secret:latest,ADMIN_CONNECT_KEY=admin-connect-key:latest"
+  --set-secrets "WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,WHATSAPP_APP_SECRET=whatsapp-app-secret:latest,WHATSAPP_ACCESS_TOKEN=whatsapp-access-token:latest,GOOGLE_CLIENT_SECRET=google-client-secret:latest,ADMIN_CONNECT_KEY=admin-connect-key:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest"
 ```
 
 `PUBLIC_BASE_URL` is the service URL that the first deploy prints; redeploy once with it set.

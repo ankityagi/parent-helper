@@ -207,3 +207,19 @@ def read_members(sheets: Any, sheet_id: str) -> dict[str, Member]:
         .execute()
     )
     return parse_members(result.get("values", []))
+
+
+def append_rows(sheets: Any, sheet_id: str, tab: str, rows: list[list[str]]) -> None:
+    """Add rows at the bottom of a tab.
+
+    RAW input, so a title like "=HYPERLINK(...)" stays text and can't run as a formula.
+    """
+    if not rows:
+        return
+    sheets.spreadsheets().values().append(
+        spreadsheetId=sheet_id,
+        range=f"{tab}!A1",
+        valueInputOption="RAW",
+        insertDataOption="INSERT_ROWS",
+        body={"values": rows},
+    ).execute()

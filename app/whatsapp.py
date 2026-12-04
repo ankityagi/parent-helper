@@ -24,6 +24,9 @@ class IncomingMessage(BaseModel):
     type: str  # text, image, document, audio, ...
     text: str | None = None
     media_id: str | None = None
+    mime_type: str | None = None
+    filename: str | None = None  # documents only
+    caption: str | None = None
     group_id: str | None = None  # set when the message came from a group (Phase 2)
 
 
@@ -43,6 +46,9 @@ def parse_messages(payload: dict[str, Any]) -> list[IncomingMessage]:
                         type=msg_type,
                         text=(msg.get("text") or {}).get("body"),
                         media_id=media.get("id") if isinstance(media, dict) else None,
+                        mime_type=media.get("mime_type") if isinstance(media, dict) else None,
+                        filename=media.get("filename") if isinstance(media, dict) else None,
+                        caption=media.get("caption") if isinstance(media, dict) else None,
                         group_id=msg.get("group_id"),
                     )
                 )
@@ -53,7 +59,7 @@ _MEDIA_TYPES = {"image", "document", "audio", "video", "sticker"}
 
 
 class SendError(Exception):
-    """Meta refused a send. Carries only the status and Meta's numeric error code."""
+    """Meta refused a request. Carries only the status and Meta's numeric error code."""
 
     def __init__(self, http_status: int, error_code: int | None) -> None:
         super().__init__(f"WhatsApp send failed: HTTP {http_status}, Meta code {error_code}")
@@ -61,8 +67,20 @@ class SendError(Exception):
         self.error_code = error_code
 
 
+class MediaTooLarge(Exception):
+    """The file is over our size cap; nothing was downloaded."""
+
+
+class Media(BaseModel):
+    """A downloaded file, held in memory for one request only."""
+
+    data: bytes
+    mime_type: str
+
+
 class Messenger(Protocol):
     def send_text(self, to: str, body: str) -> None: ...
+    def download_media(self, media_id: str, max_bytes: int) -> Media: ...
 
 
 class WhatsAppClient:
@@ -75,7 +93,8 @@ class WhatsAppClient:
         api_version: str,
         http: httpx.Client | None = None,
     ) -> None:
-        self._url = f"https://graph.facebook.com/{api_version}/{phone_number_id}/messages"
+        self._graph = f"https://graph.facebook.com/{api_version}"
+        self._url = f"{self._graph}/{phone_number_id}/messages"
         self._http = http or httpx.Client(timeout=15)
         self._headers = {"Authorization": f"Bearer {access_token}"}
 
@@ -99,6 +118,29 @@ class WhatsAppClient:
                 "text": {"preview_url": False, "body": body},
             },
         )
+
+    def download_media(self, media_id: str, max_bytes: int) -> Media:
+        """Fetch a file the user sent. Bytes stay in memory; nothing touches disk."""
+        try:
+            meta = self._http.get(f"{self._graph}/{media_id}", headers=self._headers)
+            if meta.is_error:
+                raise SendError(meta.status_code, _meta_error_code(meta))
+            info = meta.json()
+            if int(info.get("file_size") or 0) > max_bytes:
+                raise MediaTooLarge
+            with self._http.stream("GET", info["url"], headers=self._headers) as response:
+                if response.is_error:
+                    raise SendError(response.status_code, None)
+                chunks: list[bytes] = []
+                size = 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise MediaTooLarge
+                    chunks.append(chunk)
+        except httpx.TransportError as error:
+            raise SendError(0, None) from error
+        return Media(data=b"".join(chunks), mime_type=str(info.get("mime_type", "")))
 
 
 def _meta_error_code(response: httpx.Response) -> int | None:
