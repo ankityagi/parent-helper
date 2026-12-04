@@ -24,3 +24,10 @@ def welcome(name: str, language: str) -> str:
     first_name = name.split()[0] if name.split() else name
     template = _WELCOME.get(language, _WELCOME["english"])
     return template.format(name=first_name)
+
+
+def echo(message_type: str, text: str | None) -> str:
+    """Echo mode: send back what arrived, so the WhatsApp wiring can be checked."""
+    if message_type == "text" and text:
+        return f"Echo: {text}"
+    return f"Echo: got your {message_type}. (Echo mode keeps nothing.)"
