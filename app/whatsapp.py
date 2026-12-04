@@ -52,6 +52,15 @@ def parse_messages(payload: dict[str, Any]) -> list[IncomingMessage]:
 _MEDIA_TYPES = {"image", "document", "audio", "video", "sticker"}
 
 
+class SendError(Exception):
+    """Meta refused a send. Carries only the status and Meta's numeric error code."""
+
+    def __init__(self, http_status: int, error_code: int | None) -> None:
+        super().__init__(f"WhatsApp send failed: HTTP {http_status}, Meta code {error_code}")
+        self.http_status = http_status
+        self.error_code = error_code
+
+
 class Messenger(Protocol):
     def send_text(self, to: str, body: str) -> None: ...
 
@@ -71,7 +80,15 @@ class WhatsAppClient:
         self._headers = {"Authorization": f"Bearer {access_token}"}
 
     def send_text(self, to: str, body: str) -> None:
-        response = self._http.post(
+        try:
+            response = self._post(to, body)
+        except httpx.TransportError as error:
+            raise SendError(0, None) from error
+        if response.is_error:
+            raise SendError(response.status_code, _meta_error_code(response))
+
+    def _post(self, to: str, body: str) -> httpx.Response:
+        return self._http.post(
             self._url,
             headers=self._headers,
             json={
@@ -82,4 +99,12 @@ class WhatsAppClient:
                 "text": {"preview_url": False, "body": body},
             },
         )
-        response.raise_for_status()
+
+
+def _meta_error_code(response: httpx.Response) -> int | None:
+    """Meta's error code, e.g. 190 (token expired) or 131030 (number not a test recipient)."""
+    try:
+        code = response.json().get("error", {}).get("code")
+    except ValueError:
+        return None
+    return code if isinstance(code, int) else None

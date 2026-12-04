@@ -15,6 +15,9 @@ This is the alpha, built for one family. See the
 - One-time "Connect Drive" flow (`drive.file` scope) that creates the **Family Vault**
   folder and the **Family Index** Sheet with its tabs and dropdowns
 - A logger that refuses message text and file data
+- **Echo mode** (`ECHO_MODE=true`): replies `Echo: ...` to any 1:1 message with only
+  the four WhatsApp values set, to check the wiring with Meta's test number.
+  See [docs/setup.md](docs/setup.md#0-first-test-echo-with-metas-test-number).
 
 Filing documents (weekend 2) and lookups plus reminders (weekend 3) come next.
 

@@ -3,6 +3,57 @@
 Steps that need your own accounts. Start part 1 today: Meta's reviews are the slowest
 part of the whole plan.
 
+## 0. First test: echo with Meta's test number
+
+This checks the WhatsApp wiring before any Google setup. The bot answers every
+1:1 message with `Echo: <what you sent>`. It needs four values, all from your Meta app
+at developers.facebook.com. **Don't paste any of them into chat**; they go in a `.env`
+file on your computer (gitignored) or in Secret Manager.
+
+| Variable | Where to find it |
+| --- | --- |
+| `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp > API Setup, under the test number ("Phone number ID", not the number itself) |
+| `WHATSAPP_ACCESS_TOKEN` | WhatsApp > API Setup > "Generate access token". This one expires in about 24 hours; the permanent one comes from a system user (step 1.6 below) |
+| `WHATSAPP_APP_SECRET` | App settings > Basic > App secret > Show |
+| `WHATSAPP_VERIFY_TOKEN` | You make this up: any random string, e.g. `openssl rand -hex 16`. You type the same value into Meta in step 4 |
+
+1. In API Setup, add your phone under **To** as a test recipient and confirm the code.
+   The test number can only message numbers on this list (up to 5).
+2. Run the app somewhere Meta can reach over HTTPS. Pick one:
+   - **On your laptop:** `cp .env.example .env`, fill the four values, set
+     `ECHO_MODE=true`, then `uv sync && uv run uvicorn app.main:app --port 8080`.
+     In a second terminal, `cloudflared tunnel --url http://localhost:8080` (or
+     `ngrok http 8080`) and copy the `https://...` URL it prints.
+   - **On Cloud Run:** do sections 2 to 4 below with just the four WhatsApp secrets
+     and `--set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,ECHO_MODE=true"`, then copy the
+     service URL.
+3. Check it's up: `https://<url>/healthz` should say `ok`.
+4. In the Meta app, WhatsApp > Configuration > Webhook > Edit: callback URL
+   `https://<url>/webhook`, verify token = your `WHATSAPP_VERIFY_TOKEN`. Click
+   **Verify and save**, then under Webhook fields **Subscribe** to `messages`.
+5. Subscribe your WhatsApp Business Account (WABA) to the app. Without this the
+   webhook verifies fine but no messages ever arrive. The WABA ID is on API Setup,
+   next to the phone number ID:
+
+   ```sh
+   curl -X POST "https://graph.facebook.com/v23.0/<WABA_ID>/subscribed_apps" \
+     -H "Authorization: Bearer $WHATSAPP_ACCESS_TOKEN"
+   ```
+
+   It should answer `{"success":true}`. Check with a `GET` on the same URL.
+6. From your phone, send "hi" to the test number. You should get `Echo: hi` back.
+
+If nothing comes back, the app logs say why without logging any message text. Look
+for `send_failed` and its `error_code`:
+
+- `190`: the access token expired. Generate a new one and restart.
+- `131030`: your phone isn't on the test recipient list (step 1).
+- `http_status: 0`: the app couldn't reach Meta at all (network).
+- No `webhook_received` line at all: the WABA isn't subscribed to the app (step 5),
+  the webhook isn't subscribed to `messages`, or the URL is wrong. `webhook_bad_signature` means the app secret doesn't match.
+
+Turn `ECHO_MODE` off once Google is connected (section 5).
+
 ## 1. Meta and WhatsApp (start now)
 
 1. Create a Meta Business portfolio at business.facebook.com.
@@ -41,6 +92,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 ## 3. Secrets
 
 ```sh
+# For the echo test only the three whatsapp-* secrets are needed.
 for s in whatsapp-verify-token whatsapp-app-secret whatsapp-access-token \
          google-client-secret admin-connect-key; do
   gcloud secrets create "$s" --replication-policy=automatic

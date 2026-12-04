@@ -16,21 +16,34 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str
     graph_api_version: str = "v23.0"
 
+    # Echo mode: reply to every 1:1 message with what was sent, without Google.
+    # Only for checking the WhatsApp wiring with Meta's test number.
+    echo_mode: bool = False
+
     # Google OAuth (one OAuth client, kept in "testing" mode for the alpha)
-    google_client_id: str
-    google_client_secret: SecretStr
+    # Optional while testing in echo mode; /connect stays off until all are set.
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
 
     # Where this service is reachable, e.g. https://parent-helper-xyz.a.run.app
-    public_base_url: str
+    public_base_url: str = "http://localhost:8080"
 
     # Shared secret that protects /connect, so only the admin can link a Drive.
-    admin_connect_key: SecretStr
+    admin_connect_key: SecretStr = SecretStr("")
 
     # Where the family's vault state (refresh token, folder and sheet ids) is kept.
     # "secret-manager" in production, "memory" for local runs and tests.
     state_backend: str = "secret-manager"
     gcp_project: str = ""
     state_secret_id: str = "family-vault-state"  # noqa: S105 - a secret name, not a value
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(
+            self.google_client_id
+            and self.google_client_secret.get_secret_value()
+            and self.admin_connect_key.get_secret_value()
+        )
 
 
 @lru_cache

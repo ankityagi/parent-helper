@@ -16,6 +16,7 @@ from app.state import MemoryStateStore, SecretManagerStateStore, StateStore
 from app.whatsapp import (
     IncomingMessage,
     Messenger,
+    SendError,
     WhatsAppClient,
     parse_messages,
     verify_signature,
@@ -52,12 +53,29 @@ def build_services(settings: Settings) -> Services:
 
 def handle_message(services: Services, message: IncomingMessage) -> None:
     """Runs after the webhook has answered Meta. Message text never leaves memory."""
+    try:
+        _handle(services, message)
+    except SendError as error:
+        log_event(
+            "send_failed",
+            severity="ERROR",
+            wa_message_id=message.id,
+            http_status=error.http_status,
+            error_code=error.error_code,
+        )
+
+
+def _handle(services: Services, message: IncomingMessage) -> None:
     if not services.seen.first_time(message.id):
         log_event("message_duplicate", wa_message_id=message.id)
         return
     if message.group_id:
         # Groups arrive in Phase 2, once the number has Official Business Account status.
         log_event("group_message_ignored", wa_message_id=message.id)
+        return
+    if services.settings.echo_mode:
+        log_event("message_received", wa_message_id=message.id, message_type=message.type)
+        services.messenger.send_text(message.sender, replies.echo(message.type, message.text))
         return
     members = services.family.members()
     if members is None:
@@ -121,6 +139,8 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     @app.get("/connect")
     def connect(key: str = "") -> RedirectResponse:
+        if not svc().settings.google_configured:
+            raise HTTPException(status_code=503, detail="Google sign-in is not set up yet")
         admin_key = svc().settings.admin_connect_key.get_secret_value()
         if not key or key != admin_key:
             raise HTTPException(status_code=403)
@@ -128,6 +148,8 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     @app.get("/oauth/callback", response_class=HTMLResponse)
     def oauth_callback(code: str = "", state: str = "", error: str = "") -> str:
+        if not svc().settings.google_configured:
+            raise HTTPException(status_code=503, detail="Google sign-in is not set up yet")
         admin_key = svc().settings.admin_connect_key.get_secret_value()
         if error or not code or not check_state(admin_key, state):
             raise HTTPException(status_code=400, detail="Google sign-in did not complete")
