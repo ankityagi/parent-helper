@@ -31,7 +31,17 @@ file on your computer (gitignored) or in Secret Manager.
 4. In the Meta app, WhatsApp > Configuration > Webhook > Edit: callback URL
    `https://<url>/webhook`, verify token = your `WHATSAPP_VERIFY_TOKEN`. Click
    **Verify and save**, then under Webhook fields **Subscribe** to `messages`.
-5. From your phone, send "hi" to the test number. You should get `Echo: hi` back.
+5. Subscribe your WhatsApp Business Account (WABA) to the app. Without this the
+   webhook verifies fine but no messages ever arrive. The WABA ID is on API Setup,
+   next to the phone number ID:
+
+   ```sh
+   curl -X POST "https://graph.facebook.com/v23.0/<WABA_ID>/subscribed_apps" \
+     -H "Authorization: Bearer $WHATSAPP_ACCESS_TOKEN"
+   ```
+
+   It should answer `{"success":true}`. Check with a `GET` on the same URL.
+6. From your phone, send "hi" to the test number. You should get `Echo: hi` back.
 
 If nothing comes back, the app logs say why without logging any message text. Look
 for `send_failed` and its `error_code`:
@@ -39,8 +49,8 @@ for `send_failed` and its `error_code`:
 - `190`: the access token expired. Generate a new one and restart.
 - `131030`: your phone isn't on the test recipient list (step 1).
 - `http_status: 0`: the app couldn't reach Meta at all (network).
-- No `webhook_received` line at all: the webhook isn't subscribed to `messages`, or
-  the URL is wrong. `webhook_bad_signature` means the app secret doesn't match.
+- No `webhook_received` line at all: the WABA isn't subscribed to the app (step 5),
+  the webhook isn't subscribed to `messages`, or the URL is wrong. `webhook_bad_signature` means the app secret doesn't match.
 
 Turn `ECHO_MODE` off once Google is connected (section 5).
 
