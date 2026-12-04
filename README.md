@@ -19,7 +19,16 @@ This is the alpha, built for one family. See the
   the four WhatsApp values set, to check the wiring with Meta's test number.
   See [docs/setup.md](docs/setup.md#0-first-test-echo-with-metas-test-number).
 
-Filing documents (weekend 2) and lookups plus reminders (weekend 3) come next.
+## What works from weekend 2
+
+- Send the bot a PDF or photo: it downloads it into memory (20 MB cap), asks Claude
+  Haiku 5.5 who it's for, what it is and which dates matter, uploads it to
+  `Family Vault/<person>/` in your Drive, and adds rows to Documents, Dates and Log,
+  all marked `pending` for a kid to confirm.
+- Id numbers are masked to their last 4 in code before anything is written.
+- The sender gets a receipt in their language, e.g. "Filed: LIC Jeevan Anand, Ramesh."
+
+Lookups and reminders (weekend 3) come next.
 
 ## Run it locally
 

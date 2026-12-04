@@ -32,6 +32,24 @@ class MemoryStateStore:
         self._state = state
 
 
+class FileStateStore:
+    """Local development only: keeps the state in a gitignored JSON file."""
+
+    def __init__(self, path: str) -> None:
+        from pathlib import Path
+
+        self._path = Path(path)
+
+    def load(self) -> VaultState | None:
+        if not self._path.exists():
+            return None
+        return VaultState.model_validate_json(self._path.read_text())
+
+    def save(self, state: VaultState) -> None:
+        self._path.write_text(state.model_dump_json())
+        self._path.chmod(0o600)
+
+
 class SecretManagerStateStore:
     """Stores the state as the latest version of one Secret Manager secret."""
 

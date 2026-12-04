@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
 
+    # Claude reads each document to fill in the Index row.
+    anthropic_api_key: SecretStr = SecretStr("")
+    extraction_model: str = "claude-haiku-5-5"
+
     # Where this service is reachable, e.g. https://parent-helper-xyz.a.run.app
     public_base_url: str = "http://localhost:8080"
 
@@ -32,8 +36,10 @@ class Settings(BaseSettings):
     admin_connect_key: SecretStr = SecretStr("")
 
     # Where the family's vault state (refresh token, folder and sheet ids) is kept.
-    # "secret-manager" in production, "memory" for local runs and tests.
+    # "secret-manager" in production; "file" for local runs (survives restarts,
+    # gitignored); "memory" for tests.
     state_backend: str = "secret-manager"
+    state_file: str = ".vault-state.json"
     gcp_project: str = ""
     state_secret_id: str = "family-vault-state"  # noqa: S105 - a secret name, not a value
 

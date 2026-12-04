@@ -55,3 +55,69 @@ def test_send_text_posts_to_the_cloud_api() -> None:
     client.send_text("919800000001", "hello")
     assert str(seen[0].url) == "https://graph.facebook.com/v23.0/555/messages"
     assert seen[0].headers["authorization"] == "Bearer token"
+
+
+def media_client(file_size: int, body: bytes) -> WhatsAppClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "graph.facebook.com":
+            return httpx.Response(
+                200,
+                json={
+                    "url": "https://lookaside.fbsbx.com/media/abc",
+                    "mime_type": "application/pdf",
+                    "file_size": file_size,
+                },
+            )
+        assert request.headers["authorization"] == "Bearer token"
+        return httpx.Response(200, content=body)
+
+    return WhatsAppClient(
+        "token", "555", "v23.0", http=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+
+
+def test_download_media_returns_bytes_in_memory() -> None:
+    media = media_client(4, b"%PDF").download_media("media-1", max_bytes=10)
+    assert media.data == b"%PDF"
+    assert media.mime_type == "application/pdf"
+
+
+def test_download_media_refuses_big_files_up_front_and_mid_stream() -> None:
+    import pytest
+
+    from app.whatsapp import MediaTooLarge
+
+    with pytest.raises(MediaTooLarge):
+        media_client(11, b"x").download_media("media-1", max_bytes=10)
+    with pytest.raises(MediaTooLarge):  # Meta under-reported the size
+        media_client(1, b"x" * 11).download_media("media-1", max_bytes=10)
+
+
+def test_captions_and_filenames_are_parsed() -> None:
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "from": "919800000001",
+                                    "id": "wamid.img",
+                                    "type": "image",
+                                    "image": {
+                                        "id": "m",
+                                        "mime_type": "image/jpeg",
+                                        "caption": "Mummy ka PAN",
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    [message] = parse_messages(payload)
+    assert message.caption == "Mummy ka PAN"
+    assert message.mime_type == "image/jpeg"

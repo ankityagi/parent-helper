@@ -25,6 +25,7 @@ ALLOWED_FIELDS: Final = frozenset(
         "http_status",
         "duration_ms",
         "path",
+        "error_type",
     }
 )
 

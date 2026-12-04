@@ -39,3 +39,30 @@ def test_members_are_parsed_and_bad_rows_skipped() -> None:
     assert members["919800000001"].role == "parent"
     assert members["919800000001"].language == "hinglish"
     assert members["14155550100"].role == "sibling"
+
+
+def test_append_rows_uses_raw_input_so_formulas_stay_text() -> None:
+    from unittest.mock import MagicMock
+
+    from app.sheet import append_rows
+
+    sheets = MagicMock()
+    append_rows(sheets, "sheet-1", "Documents", [['=HYPERLINK("x")']])
+    kwargs = sheets.spreadsheets().values().append.call_args.kwargs
+    assert kwargs["valueInputOption"] == "RAW"
+    assert kwargs["range"] == "Documents!A1"
+
+
+def test_file_state_store_round_trip(tmp_path: object) -> None:
+    from pathlib import Path
+
+    from app.state import FileStateStore, VaultState
+
+    path = Path(str(tmp_path)) / "state.json"
+    store = FileStateStore(str(path))
+    assert store.load() is None
+    store.save(VaultState(refresh_token="rt", folder_id="f", sheet_id="s"))
+    assert FileStateStore(str(path)).load() == VaultState(
+        refresh_token="rt", folder_id="f", sheet_id="s"
+    )
+    assert oct(path.stat().st_mode)[-3:] == "600"
