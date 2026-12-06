@@ -39,6 +39,7 @@ class FakeFamily:
         self._members = members
         self.codes: list[str] = []
         self.stored = []
+        self.refreshes = 0
         self.rows = {}
 
     def connect_url(self, state: str) -> str:
@@ -48,7 +49,8 @@ class FakeFamily:
         self.codes.append(code)
         return VaultState(refresh_token="rt", folder_id="folder123", sheet_id="sheet123")
 
-    def members(self) -> dict[str, Member] | None:
+    def members(self, refresh: bool = False) -> dict[str, Member] | None:
+        self.refreshes += int(refresh)
         return self._members
 
     stored: list[tuple[str, str, str, bytes]]

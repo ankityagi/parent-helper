@@ -19,7 +19,7 @@ class VaultNotConnected(Exception):
 class Family(Protocol):
     def connect_url(self, state: str) -> str: ...
     def finish_connect(self, code: str) -> VaultState: ...
-    def members(self) -> dict[str, Member] | None: ...
+    def members(self, refresh: bool = False) -> dict[str, Member] | None: ...
     def store_file(self, person: str, name: str, mime: str, data: bytes) -> tuple[str, str]: ...
     def append_rows(self, tab: str, rows: list[list[str]]) -> None: ...
 
@@ -74,13 +74,13 @@ class GoogleFamily:
         _, sheets_api = self._oauth.services(state.refresh_token)
         sheet.append_rows(sheets_api, state.sheet_id, tab, rows)
 
-    def members(self) -> dict[str, Member] | None:
+    def members(self, refresh: bool = False) -> dict[str, Member] | None:
         """Members from the Sheet, cached for a few minutes. None until Drive is linked."""
         state = self._store.load()
         if state is None:
             return None
         fresh = time.monotonic() - self._members_loaded_at < MEMBERS_CACHE_SECONDS
-        if self._members is None or not fresh:
+        if self._members is None or not fresh or refresh:
             _, sheets_api = self._oauth.services(state.refresh_token)
             self._members = sheet.read_members(sheets_api, state.sheet_id)
             self._members_loaded_at = time.monotonic()

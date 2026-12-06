@@ -77,3 +77,11 @@ def test_group_messages_are_ignored_in_the_alpha(
     body, headers = signed(payload)
     client.post("/webhook", content=body, headers=headers)
     assert messenger.sent == []
+
+
+def test_unknown_sender_rereads_the_members_tab_once(
+    client: TestClient, family: FakeFamily
+) -> None:
+    body, headers = signed(text_payload("15550001111", "hi", "wamid.new"))
+    client.post("/webhook", content=body, headers=headers)
+    assert family.refreshes == 1

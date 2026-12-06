@@ -119,6 +119,23 @@ def build_setup_requests(first_sheet_id: int) -> list[dict[str, Any]]:
                 }
             }
         )
+    # Keep WhatsApp numbers as typed ("+91 98765 43210") instead of turning them into numbers.
+    number_column = TABS["Members"].index("WhatsApp number")
+    requests.append(
+        {
+            "repeatCell": {
+                "range": {
+                    "sheetId": sheet_ids["Members"],
+                    "startRowIndex": 1,
+                    "endRowIndex": MAX_ROWS,
+                    "startColumnIndex": number_column,
+                    "endColumnIndex": number_column + 1,
+                },
+                "cell": {"userEnteredFormat": {"numberFormat": {"type": "TEXT"}}},
+                "fields": "userEnteredFormat.numberFormat",
+            }
+        }
+    )
     for (tab, header), values in DROPDOWNS.items():
         column = TABS[tab].index(header)
         requests.append(
@@ -182,12 +199,19 @@ def normalize_number(raw: str) -> str:
     return digits[2:] if digits.startswith("00") else digits
 
 
-def parse_members(rows: list[list[str]]) -> dict[str, Member]:
+def _cell_text(cell: object) -> str:
+    """Sheets turns '+91 98765 43210' typed into a cell into the number 919876543210."""
+    if isinstance(cell, float) and cell.is_integer():
+        return str(int(cell))
+    return str(cell).strip()
+
+
+def parse_members(rows: list[list[object]]) -> dict[str, Member]:
     """Members tab rows (without the header) -> members keyed by WhatsApp number."""
     members: dict[str, Member] = {}
     for row in rows:
         cells = [*row, "", "", "", ""][:4]
-        name, number, role, language = (cell.strip() for cell in cells)
+        name, number, role, language = (_cell_text(cell) for cell in cells)
         normalized = normalize_number(number)
         if name and len(normalized) >= 8:
             members[normalized] = Member(
@@ -199,11 +223,32 @@ def parse_members(rows: list[list[str]]) -> dict[str, Member]:
     return members
 
 
+MIN_LOCAL_DIGITS: Final = 10
+
+
+def find_member(members: dict[str, Member], sender: str) -> Member | None:
+    """Exact match on the WhatsApp id, else a member typed without the country code."""
+    exact = members.get(sender)
+    if exact is not None:
+        return exact
+    matches = [
+        member
+        for number, member in members.items()
+        if len(number) >= MIN_LOCAL_DIGITS and sender.endswith(number)
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def read_members(sheets: Any, sheet_id: str) -> dict[str, Member]:
     result = (
         sheets.spreadsheets()
         .values()
-        .get(spreadsheetId=sheet_id, range=f"Members!A2:D{MAX_ROWS}")
+        # Unformatted, so a number the Sheet shows as 9.19877E+11 comes back whole.
+        .get(
+            spreadsheetId=sheet_id,
+            range=f"Members!A2:D{MAX_ROWS}",
+            valueRenderOption="UNFORMATTED_VALUE",
+        )
         .execute()
     )
     return parse_members(result.get("values", []))

@@ -15,6 +15,7 @@ from app.google_auth import GoogleOAuth, check_state, make_state
 from app.intake import file_document
 from app.llm import ClaudeExtractor, Extractor
 from app.log import log_event
+from app.sheet import find_member
 from app.state import FileStateStore, MemoryStateStore, SecretManagerStateStore, StateStore
 from app.whatsapp import (
     IncomingMessage,
@@ -86,8 +87,7 @@ def handle_message(services: Services, message: IncomingMessage) -> None:
             wa_message_id=message.id,
             error_type=type(error).__name__,
         )
-        members = services.family.members() or {}
-        member = members.get(message.sender)
+        member = find_member(services.family.members() or {}, message.sender)
         if member is not None:
             with contextlib.suppress(SendError):
                 services.messenger.send_text(
@@ -111,7 +111,11 @@ def _handle(services: Services, message: IncomingMessage) -> None:
     if members is None:
         log_event("vault_not_connected", severity="WARNING", wa_message_id=message.id)
         return
-    member = members.get(message.sender)
+    member = find_member(members, message.sender)
+    if member is None:
+        # Someone may have just been added to the Members tab: read it again once.
+        members = services.family.members(refresh=True) or members
+        member = find_member(members, message.sender)
     log_event(
         "message_received",
         wa_message_id=message.id,
