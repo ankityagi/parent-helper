@@ -183,3 +183,15 @@ def test_button_replies_are_parsed() -> None:
     }
     [message] = parse_messages(payload)
     assert message.button_id == "remind:no:x"
+
+
+def test_send_template_body_parameters() -> None:
+    import json
+
+    seen: list[httpx.Request] = []
+    recording_client(seen).send_template("91", "doc_filed", "hi", ["Ankit", "LIC", "Ramesh"])
+    body = json.loads(seen[0].content)
+    assert body["template"]["name"] == "doc_filed"
+    assert body["template"]["language"] == {"code": "hi"}
+    params = body["template"]["components"][0]["parameters"]
+    assert [p["text"] for p in params] == ["Ankit", "LIC", "Ramesh"]

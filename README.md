@@ -36,8 +36,12 @@ This is the alpha, built for one family. See the
   are sent as a Drive link only.
 - After filing a paper with dates, the bot offers reminders with Yes/No buttons.
 
-The daily reminder messages themselves need the templates in
-[docs/templates.md](docs/templates.md) approved by Meta; that job comes next.
+- When someone files a paper, the other members get a short notice.
+- A daily job (`POST /cron/reminders`) reminds everyone 30, 7 and 1 days before each
+  date whose reminder is on. See [docs/setup.md](docs/setup.md#6-daily-reminders).
+
+Notices and reminders use the templates in [docs/templates.md](docs/templates.md), which
+Meta has to approve first.
 
 ## Run it locally
 

@@ -2,6 +2,8 @@
 
 import contextlib
 import dataclasses
+import datetime as dt
+import hmac
 import html
 from dataclasses import dataclass, field
 
@@ -15,9 +17,10 @@ from app.conversation import handle_button, handle_text
 from app.drive import folder_url, sheet_url
 from app.family import Family, GoogleFamily, SeenMessages, VaultNotConnected
 from app.google_auth import GoogleOAuth, check_state, make_state
-from app.intake import file_document
+from app.intake import INDIA, file_document
 from app.llm import ClaudeExtractor, Extractor
 from app.log import log_event
+from app.notify import send_due_reminders, tell_family_about_filing
 from app.sheet import find_member
 from app.state import FileStateStore, MemoryStateStore, SecretManagerStateStore, StateStore
 from app.whatsapp import (
@@ -151,7 +154,11 @@ def _handle(services: Services, message: IncomingMessage) -> None:
     if services.extractor is None:
         services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))
         return
-    file_document(services.family, services.messenger, services.extractor, member, members, message)
+    filed = file_document(
+        services.family, services.messenger, services.extractor, member, members, message
+    )
+    if filed is not None:
+        tell_family_about_filing(services.messenger, member, members, filed.title, filed.person)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -164,6 +171,21 @@ def create_app(services: Services | None = None) -> FastAPI:
             app.state.services = build_services(get_settings())
         built: Services = app.state.services
         return built
+
+    @app.post("/cron/reminders")
+    def cron_reminders(request: Request) -> dict[str, int]:
+        """Called once a day by Cloud Scheduler with the admin key in X-Cron-Key."""
+        services_ = svc()
+        key = services_.settings.admin_connect_key.get_secret_value()
+        given = request.headers.get("x-cron-key", "")
+        if not key or not hmac.compare_digest(given, key):
+            raise HTTPException(status_code=403)
+        members = services_.family.members(refresh=True)
+        if members is None:
+            raise HTTPException(status_code=503, detail="Drive is not connected")
+        today = dt.datetime.now(INDIA).date()
+        sent = send_due_reminders(services_.family, services_.messenger, members, today)
+        return {"sent": sent}
 
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz() -> str:
