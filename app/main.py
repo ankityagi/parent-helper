@@ -1,5 +1,6 @@
 """The alpha app: WhatsApp webhook, Drive connect, and (later) the daily reminder job."""
 
+import contextlib
 import html
 from dataclasses import dataclass, field
 
@@ -9,10 +10,13 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from app import replies
 from app.config import Settings, get_settings
 from app.drive import folder_url, sheet_url
-from app.family import Family, GoogleFamily, SeenMessages
+from app.family import Family, GoogleFamily, SeenMessages, VaultNotConnected
 from app.google_auth import GoogleOAuth, check_state, make_state
+from app.intake import file_document
+from app.llm import ClaudeExtractor, Extractor
 from app.log import log_event
-from app.state import MemoryStateStore, SecretManagerStateStore, StateStore
+from app.sheet import find_member
+from app.state import FileStateStore, MemoryStateStore, SecretManagerStateStore, StateStore
 from app.whatsapp import (
     IncomingMessage,
     Messenger,
@@ -28,6 +32,7 @@ class Services:
     settings: Settings
     messenger: Messenger
     family: Family
+    extractor: Extractor | None = None
     seen: SeenMessages = field(default_factory=SeenMessages)
     told_strangers: set[str] = field(default_factory=set)
 
@@ -36,6 +41,8 @@ def build_services(settings: Settings) -> Services:
     store: StateStore
     if settings.state_backend == "memory":
         store = MemoryStateStore()
+    elif settings.state_backend == "file":
+        store = FileStateStore(settings.state_file)
     else:
         store = SecretManagerStateStore(settings.gcp_project, settings.state_secret_id)
     oauth = GoogleOAuth(
@@ -48,7 +55,14 @@ def build_services(settings: Settings) -> Services:
         settings.whatsapp_phone_number_id,
         settings.graph_api_version,
     )
-    return Services(settings=settings, messenger=messenger, family=GoogleFamily(oauth, store))
+    api_key = settings.anthropic_api_key.get_secret_value()
+    extractor = ClaudeExtractor(api_key, settings.extraction_model) if api_key else None
+    return Services(
+        settings=settings,
+        messenger=messenger,
+        family=GoogleFamily(oauth, store),
+        extractor=extractor,
+    )
 
 
 def handle_message(services: Services, message: IncomingMessage) -> None:
@@ -63,6 +77,22 @@ def handle_message(services: Services, message: IncomingMessage) -> None:
             http_status=error.http_status,
             error_code=error.error_code,
         )
+    except VaultNotConnected:
+        log_event("vault_not_connected", severity="WARNING", wa_message_id=message.id)
+    except Exception as error:
+        # Drive, Sheets or the token failed. Say sorry once; never log the content.
+        log_event(
+            "intake_failed",
+            severity="ERROR",
+            wa_message_id=message.id,
+            error_type=type(error).__name__,
+        )
+        member = find_member(services.family.members() or {}, message.sender)
+        if member is not None:
+            with contextlib.suppress(SendError):
+                services.messenger.send_text(
+                    message.sender, replies.in_language(replies.FAILED, member.language)
+                )
 
 
 def _handle(services: Services, message: IncomingMessage) -> None:
@@ -81,7 +111,11 @@ def _handle(services: Services, message: IncomingMessage) -> None:
     if members is None:
         log_event("vault_not_connected", severity="WARNING", wa_message_id=message.id)
         return
-    member = members.get(message.sender)
+    member = find_member(members, message.sender)
+    if member is None:
+        # Someone may have just been added to the Members tab: read it again once.
+        members = services.family.members(refresh=True) or members
+        member = find_member(members, message.sender)
     log_event(
         "message_received",
         wa_message_id=message.id,
@@ -94,7 +128,10 @@ def _handle(services: Services, message: IncomingMessage) -> None:
             services.told_strangers.add(message.sender)
             services.messenger.send_text(message.sender, replies.STRANGER)
         return
-    services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))
+    if message.type == "text" or services.extractor is None:
+        services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))
+        return
+    file_document(services.family, services.messenger, services.extractor, member, members, message)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
