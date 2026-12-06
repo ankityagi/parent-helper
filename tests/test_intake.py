@@ -35,6 +35,7 @@ LIC = Extraction(
     ],
     ids=["123456789"],
     sensitive=False,
+    summary="Sum assured 5 lakh. Agent: 98100 12345. Policy 123456789.",
     confidence="high",
 )
 
@@ -72,7 +73,8 @@ def test_document_is_filed_with_masked_ids_and_a_receipt() -> None:
     assert doc[1:4] == ["Ramesh Tyagi", "insurance", "LIC Jeevan Anand xxxx6789"]
     assert doc[5] == "file-1"
     assert doc[6] == "xxxx6789"
-    assert doc[7:11] == ["no", "no", "pending", "Ankit Tyagi"]
+    assert doc[7:11] == ["no", "no", "confirmed", "Ankit Tyagi"]
+    assert doc[11] == "Sum assured 5 lakh. Agent: 98100 12345. Policy xxxx6789."
     assert "123456789" not in "".join(doc)
 
     # Only the future date becomes a reminder row.
@@ -81,10 +83,14 @@ def test_document_is_filed_with_masked_ids_and_a_receipt() -> None:
     [log] = family.rows["Log"]
     assert log[1:] == ["Ankit Tyagi", "added", "LIC Jeevan Anand xxxx6789", "wamid.doc"]
 
-    [(to, receipt)] = messenger.sent
+    # Dates found: the receipt comes with reminder buttons.
+    assert messenger.sent == []
+    [(to, receipt, buttons)] = messenger.buttons
     assert to == ANKIT.number
     assert receipt.startswith("Filed: LIC Jeevan Anand xxxx6789, Ramesh Tyagi.")
     assert "maturity 28 Mar 2031" in receipt
+    assert "remind you 30, 7 and 1 day before?" in receipt
+    assert [bid for bid, _ in buttons] == ["remind:yes:Dates!G2:G2", "remind:no:Dates!G2:G2"]
     assert extractor.calls[0]["caption"] == "Papa ki LIC"
     assert extractor.calls[0]["filename"] == "scan_0042.pdf"
 
@@ -92,15 +98,16 @@ def test_document_is_filed_with_masked_ids_and_a_receipt() -> None:
 def test_receipt_is_in_the_senders_language() -> None:
     client, messenger, _, _ = make_client()
     post(client, document_payload(PAPA.number))
-    assert messenger.sent[0][1].startswith("File ho gaya:")
+    assert messenger.buttons[0][1].startswith("File ho gaya:")
+    assert messenger.buttons[0][2][0][1] == "Haan"
 
 
-def test_low_confidence_says_the_family_will_check() -> None:
+def test_low_confidence_asks_for_a_clearer_copy() -> None:
     unsure = LIC.model_copy(update={"confidence": "low", "person": "unknown", "dates": []})
     client, messenger, family, _ = make_client(unsure)
     post(client, document_payload(ANKIT.number))
     assert family.stored[0][0] == FAMILY_FOLDER
-    assert "check them in the Index" in messenger.sent[0][1]
+    assert "clearer photo" in messenger.sent[0][1]
 
 
 def test_photos_are_filed_too() -> None:
@@ -146,7 +153,7 @@ def test_drive_failure_says_sorry_and_logs_no_content(
 ) -> None:
     client, messenger, _, _ = make_client(family=BrokenDriveFamily(dict(MEMBERS)))
     post(client, document_payload(ANKIT.number))
-    assert "couldn't file that" in messenger.sent[0][1]
+    assert "couldn't do that" in messenger.sent[0][1]
     out = capsys.readouterr().out
     assert '"event": "intake_failed"' in out
     assert '"error_type": "RuntimeError"' in out

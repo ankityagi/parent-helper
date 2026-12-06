@@ -63,3 +63,29 @@ def test_refusal_or_cutoff_files_it_as_low_confidence() -> None:
     assert result.confidence == "low"
     assert result.title == "scan.pdf"
     assert result.person == "unknown"
+
+
+def test_route_sends_the_index_and_question_as_data() -> None:
+    from app.answer import ClaudeAnswerer, IndexedDoc, Route
+
+    route = Route(intent="answer", refs=[1], needs_file=False, reply="ok")
+    messages = FakeMessages(route)  # type: ignore[arg-type]
+    answerer = ClaudeAnswerer("k", "claude-haiku-5-5", client=SimpleNamespace(messages=messages))  # type: ignore[arg-type]
+    doc = IndexedDoc(
+        1,
+        "Ramesh",
+        "insurance",
+        "LIC",
+        "2026-12-05",
+        "f",
+        "l",
+        False,
+        "Sum 5 lakh",
+        ("maturity 2031-03-28",),
+    )
+    assert answerer.route("kab?", "Ramesh", "hinglish", [doc], dt.date(2026, 12, 6)) == route
+    text = messages.kwargs["messages"][0]["content"]
+    assert "ref 1: LIC | person: Ramesh" in text
+    assert "summary: Sum 5 lakh" in text
+    assert "Reply in: Hinglish" in text
+    assert text.endswith("Question:\nkab?")

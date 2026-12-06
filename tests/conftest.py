@@ -23,9 +23,20 @@ class FakeMessenger:
         self.sent: list[tuple[str, str]] = []
         self.media = media or Media(data=b"%PDF-1.7 fake", mime_type="application/pdf")
         self.downloads: list[str] = []
+        self.buttons = []
+        self.documents = []
 
     def send_text(self, to: str, body: str) -> None:
         self.sent.append((to, body))
+
+    buttons: list[tuple[str, str, list[tuple[str, str]]]]
+    documents: list[tuple[str, bytes, str, str]]
+
+    def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]]) -> None:
+        self.buttons.append((to, body, buttons))
+
+    def send_document(self, to: str, data: bytes, mime: str, filename: str) -> None:
+        self.documents.append((to, data, mime, filename))
 
     def download_media(self, media_id: str, max_bytes: int) -> Media:
         self.downloads.append(media_id)
@@ -40,6 +51,8 @@ class FakeFamily:
         self.codes: list[str] = []
         self.stored = []
         self.refreshes = 0
+        self.cell_writes: list[tuple[str, str]] = []
+        self.reads: list[str] = []
         self.rows = {}
 
     def connect_url(self, state: str) -> str:
@@ -60,8 +73,24 @@ class FakeFamily:
         self.stored.append((person, name, mime, data))
         return "file-1", "https://drive.google.com/file/d/file-1/view"
 
-    def append_rows(self, tab: str, rows: list[list[str]]) -> None:
-        self.rows.setdefault(tab, []).extend(rows)
+    def append_rows(self, tab: str, rows: list[list[str]]) -> str | None:
+        if not rows:
+            return None
+        existing = self.rows.setdefault(tab, [])
+        first = len(existing) + 2  # row 1 is the header
+        existing.extend(rows)
+        return f"{tab}!A{first}:G{first + len(rows) - 1}"
+
+    def read_rows(self, tab: str) -> list[list[str]]:
+        width = 12 if tab == "Documents" else 7
+        return [[*row, *[""] * width][:width] for row in self.rows.get(tab, [])]
+
+    def set_cells(self, a1_range: str, value: str) -> None:
+        self.cell_writes.append((a1_range, value))
+
+    def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
+        self.reads.append(file_id)
+        return b"%PDF stored", "application/pdf", "2026-12-05 LIC.pdf"
 
 
 class FakeExtractor:

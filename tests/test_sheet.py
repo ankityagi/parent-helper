@@ -103,3 +103,27 @@ def test_members_are_read_unformatted() -> None:
     assert sheets.spreadsheets().values().get.call_args.kwargs["valueRenderOption"] == (
         "UNFORMATTED_VALUE"
     )
+
+
+def test_status_range_points_at_the_status_column() -> None:
+    from app.sheet import status_range
+
+    assert status_range("Dates", "Dates!A5:G6") == "Dates!G5:G6"
+    assert status_range("Dates", "'Dates'!A9:G9") == "Dates!G9:G9"
+
+
+def test_set_cells_writes_one_value_per_row() -> None:
+    from unittest.mock import MagicMock
+
+    from app.sheet import set_cells
+
+    sheets = MagicMock()
+    set_cells(sheets, "s", "Dates!G5:G7", "confirmed")
+    body = sheets.spreadsheets().values().update.call_args.kwargs["body"]
+    assert body == {"values": [["confirmed"], ["confirmed"], ["confirmed"]]}
+
+
+def test_documents_tab_has_a_summary_column() -> None:
+    from app.sheet import TABS
+
+    assert TABS["Documents"][-1] == "Summary"

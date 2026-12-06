@@ -34,11 +34,16 @@ def mask_ids(ids: list[str]) -> str:
     return ", ".join(dict.fromkeys(masked))
 
 
-def scrub(text: str, ids: list[str]) -> str:
-    """Remove the given ids, and anything that looks like an id, from free text."""
+def scrub(text: str, ids: list[str], stray: bool = True) -> str:
+    """Remove the given ids, and (with stray) anything that looks like an id, from text.
+
+    Summaries keep stray=False so an agent's or branch's phone number survives.
+    """
     for raw in sorted(ids, key=len, reverse=True):
         if len(_compact(raw)) >= MIN_ID_CHARS:
             text = text.replace(raw, mask_id(raw))
+    if not stray:
+        return text
 
     def replace(match: re.Match[str]) -> str:
         found = match.group(0)

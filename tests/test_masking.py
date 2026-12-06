@@ -20,3 +20,8 @@ def test_scrub_masks_reported_ids_and_stray_long_numbers() -> None:
 def test_scrub_leaves_dates_and_short_numbers() -> None:
     for text in ("Tax return FY 2024-25", "Due 15/03/2027", "Policy 2024-2030", "Ward 12"):
         assert scrub(text, []) == text
+
+
+def test_summary_scrub_keeps_phone_numbers_but_masks_known_ids() -> None:
+    text = "Policy 123456789. Agent 98100 12345."
+    assert scrub(text, ["123456789"], stray=False) == "Policy xxxx6789. Agent 98100 12345."
