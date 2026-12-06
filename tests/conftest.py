@@ -25,6 +25,7 @@ class FakeMessenger:
         self.downloads: list[str] = []
         self.buttons = []
         self.documents = []
+        self.templates = []
 
     def send_text(self, to: str, body: str) -> None:
         self.sent.append((to, body))
@@ -37,6 +38,11 @@ class FakeMessenger:
 
     def send_document(self, to: str, data: bytes, mime: str, filename: str) -> None:
         self.documents.append((to, data, mime, filename))
+
+    templates: list[tuple[str, str, str, list[str]]]
+
+    def send_template(self, to: str, name: str, language: str, params: list[str]) -> None:
+        self.templates.append((to, name, language, params))
 
     def download_media(self, media_id: str, max_bytes: int) -> Media:
         self.downloads.append(media_id)

@@ -180,3 +180,25 @@ gcloud run deploy parent-helper --source . --region asia-south1 \
 3. Fill in the Members tab: name, WhatsApp number with country code, role, language.
 4. Send "hi" to the test number from a family phone. You should get a welcome back
    within a few seconds.
+
+## 6. Daily reminders
+
+`POST /cron/reminders` sends `doc_reminder` to every member for each date whose reminder
+is on (Status `confirmed` on the Dates tab) and is 30, 7 or 1 days away. It needs the
+header `X-Cron-Key` set to your admin connect key.
+
+On your laptop:
+
+```sh
+curl -X POST http://localhost:8080/cron/reminders -H "X-Cron-Key: $ADMIN_CONNECT_KEY"
+# {"sent": 2}
+```
+
+On Cloud Run, run it every morning at 9 AM India time:
+
+```sh
+gcloud scheduler jobs create http parent-helper-reminders --location asia-south1 \
+  --schedule "0 9 * * *" --time-zone "Asia/Kolkata" \
+  --uri "https://<url>/cron/reminders" --http-method POST \
+  --headers "X-Cron-Key=<admin-connect-key>"
+```

@@ -209,3 +209,11 @@ def test_receipt_goes_to_the_whatsapp_number_not_the_sheet_spelling() -> None:
     client, messenger, _, _ = make_client(plain, family=FakeFamily({local.number: local}))
     post(client, document_payload("14155550100"))
     assert messenger.sent[0][0] == "14155550100"
+
+
+def test_other_members_hear_about_the_filing() -> None:
+    client, messenger, _, _ = make_client()
+    post(client, document_payload(ANKIT.number))
+    [(to, name, _, params)] = messenger.templates
+    assert (to, name) == (PAPA.number, "doc_filed")
+    assert params == ["Ankit", "LIC Jeevan Anand xxxx6789", "Ramesh"]

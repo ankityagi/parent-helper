@@ -95,6 +95,7 @@ class Messenger(Protocol):
     def download_media(self, media_id: str, max_bytes: int) -> Media: ...
     def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]]) -> None: ...
     def send_document(self, to: str, data: bytes, mime: str, filename: str) -> None: ...
+    def send_template(self, to: str, name: str, language: str, params: list[str]) -> None: ...
 
 
 class WhatsAppClient:
@@ -152,6 +153,25 @@ class WhatsAppClient:
             self._send(to, {"type": "image", "image": {"id": media_id}})
         else:
             self._send(to, {"type": "document", "document": {"id": media_id, "filename": filename}})
+
+    def send_template(self, to: str, name: str, language: str, params: list[str]) -> None:
+        """An approved template: the only way to start a chat outside the 24-hour window."""
+        self._send(
+            to,
+            {
+                "type": "template",
+                "template": {
+                    "name": name,
+                    "language": {"code": language},
+                    "components": [
+                        {
+                            "type": "body",
+                            "parameters": [{"type": "text", "text": p[:200]} for p in params],
+                        }
+                    ],
+                },
+            },
+        )
 
     def _send(self, to: str, message: dict[str, Any]) -> None:
         try:
