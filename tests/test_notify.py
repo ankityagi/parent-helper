@@ -25,7 +25,7 @@ def test_filing_notice_goes_to_everyone_else_in_their_language() -> None:
     messenger = FakeMessenger()
     sent = tell_family_about_filing(messenger, ANKIT, MEMBERS, "LIC Jeevan Anand", "Ramesh Tyagi")
     assert sent == 2
-    assert (PAPA.number, "doc_filed", "en", ["Ankit", "LIC Jeevan Anand", "Ramesh"]) in (
+    assert (PAPA.number, "doc_filed_v2", "en", ["Ankit", "LIC Jeevan Anand", "Ramesh"]) in (
         messenger.templates
     )
     assert any(t[:3] == (MUMMY.number, "doc_filed_v2", "hi") for t in messenger.templates)
@@ -52,7 +52,7 @@ def test_reminders_fire_30_7_and_1_day_before(days_ahead: int, expected: int) ->
     assert send_due_reminders(family, messenger, MEMBERS, TODAY) == expected
     if expected:
         to, name, language, params = messenger.templates[0]
-        assert name == "doc_reminder"
+        assert name == "doc_reminder_v2"
         assert params[1:] == [
             "Ramesh",
             (TODAY + dt.timedelta(days=days_ahead)).strftime("%d %b %Y"),
