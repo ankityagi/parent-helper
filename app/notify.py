@@ -15,12 +15,20 @@ from app.whatsapp import Messenger, SendError
 
 FILED_TEMPLATE: Final = "doc_filed"
 REMINDER_TEMPLATE: Final = "doc_reminder"
+# Meta moved the first Hindi versions to Marketing and won't move them back, so
+# Hindi uses fresh Utility templates under new names (docs/templates.md).
+_HINDI_NAMES: Final = {FILED_TEMPLATE: "doc_filed_v2", REMINDER_TEMPLATE: "doc_reminder_v2"}
 DEFAULT_REMIND_DAYS: Final = (30, 7, 1)
 
 
 def template_language(member: Member) -> str:
     """Meta language code for a member: Hindi script for hindi, English otherwise."""
     return "hi" if member.language == "hindi" else "en"
+
+
+def template_name(template: str, language: str) -> str:
+    """The approved template name for this language."""
+    return _HINDI_NAMES.get(template, template) if language == "hi" else template
 
 
 def first_name(name: str) -> str:
@@ -40,10 +48,11 @@ def tell_family_about_filing(
         if member.name == filer.name:
             continue
         try:
+            language = template_language(member)
             messenger.send_template(
                 member.number,
-                FILED_TEMPLATE,
-                template_language(member),
+                template_name(FILED_TEMPLATE, language),
+                language,
                 [first_name(filer.name), title, first_name(person)],
             )
             sent += 1
@@ -83,10 +92,11 @@ def send_due_reminders(
         what = f"{title} {kind}".strip()
         for member in members.values():
             try:
+                language = template_language(member)
                 messenger.send_template(
                     member.number,
-                    REMINDER_TEMPLATE,
-                    template_language(member),
+                    template_name(REMINDER_TEMPLATE, language),
+                    language,
                     [what, first_name(person), due.strftime("%d %b %Y"), str(days_left)],
                 )
                 sent += 1

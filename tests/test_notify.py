@@ -28,7 +28,7 @@ def test_filing_notice_goes_to_everyone_else_in_their_language() -> None:
     assert (PAPA.number, "doc_filed", "en", ["Ankit", "LIC Jeevan Anand", "Ramesh"]) in (
         messenger.templates
     )
-    assert any(t[0] == MUMMY.number and t[2] == "hi" for t in messenger.templates)
+    assert any(t[:3] == (MUMMY.number, "doc_filed_v2", "hi") for t in messenger.templates)
     assert all(t[0] != ANKIT.number for t in messenger.templates)
 
 
