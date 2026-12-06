@@ -13,8 +13,10 @@ from app.log import log_event
 from app.sheet import Member
 from app.whatsapp import Messenger, SendError
 
-FILED_TEMPLATE: Final = "doc_filed"
-REMINDER_TEMPLATE: Final = "doc_reminder"
+# Meta moved the first versions to Marketing and won't move them back, so these
+# are fresh Utility templates under new names (docs/templates.md).
+FILED_TEMPLATE: Final = "doc_filed_v2"
+REMINDER_TEMPLATE: Final = "doc_reminder_v2"
 DEFAULT_REMIND_DAYS: Final = (30, 7, 1)
 
 
@@ -40,10 +42,11 @@ def tell_family_about_filing(
         if member.name == filer.name:
             continue
         try:
+            language = template_language(member)
             messenger.send_template(
                 member.number,
                 FILED_TEMPLATE,
-                template_language(member),
+                language,
                 [first_name(filer.name), title, first_name(person)],
             )
             sent += 1
@@ -83,10 +86,11 @@ def send_due_reminders(
         what = f"{title} {kind}".strip()
         for member in members.values():
             try:
+                language = template_language(member)
                 messenger.send_template(
                     member.number,
                     REMINDER_TEMPLATE,
-                    template_language(member),
+                    language,
                     [what, first_name(person), due.strftime("%d %b %Y"), str(days_left)],
                 )
                 sent += 1

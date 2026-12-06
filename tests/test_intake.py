@@ -215,5 +215,5 @@ def test_other_members_hear_about_the_filing() -> None:
     client, messenger, _, _ = make_client()
     post(client, document_payload(ANKIT.number))
     [(to, name, _, params)] = messenger.templates
-    assert (to, name) == (PAPA.number, "doc_filed")
+    assert (to, name) == (PAPA.number, "doc_filed_v2")
     assert params == ["Ankit", "LIC Jeevan Anand xxxx6789", "Ramesh"]
