@@ -51,9 +51,36 @@ _DATES: Final[dict[str, str]] = {
     "hindi": "तारीख़ें नोट कीं: {dates}।",
 }
 _UNSURE: Final[dict[str, str]] = {
-    "english": "I wasn't sure about some details, so the family will check them in the Index.",
-    "hinglish": "Kuch details pakki nahi hain, family Index mein check kar legi.",
-    "hindi": "कुछ जानकारी पक्की नहीं है, परिवार इंडेक्स में जाँच लेगा।",
+    "english": "Some of it was hard to read. A clearer photo or the PDF would help.",
+    "hinglish": "Kuch hissa saaf nahi padh paya. Saaf photo ya PDF bhejenge to behtar.",
+    "hindi": "कुछ हिस्सा साफ़ नहीं पढ़ पाया। साफ़ फ़ोटो या PDF भेजें तो बेहतर।",
+}
+REMIND_OFFER: Final[dict[str, str]] = {
+    "english": "Shall I remind you 30, 7 and 1 day before?",
+    "hinglish": "Kya main 30, 7 aur 1 din pehle yaad dila doon?",
+    "hindi": "क्या मैं 30, 7 और 1 दिन पहले याद दिला दूँ?",
+}
+YES: Final[dict[str, str]] = {"english": "Yes, remind me", "hinglish": "Haan", "hindi": "हाँ"}
+NO: Final[dict[str, str]] = {"english": "No thanks", "hinglish": "Nahi", "hindi": "नहीं"}
+REMINDERS_ON: Final[dict[str, str]] = {
+    "english": "Done. I'll remind you 30, 7 and 1 day before.",
+    "hinglish": "Theek hai, main 30, 7 aur 1 din pehle yaad dila dunga.",
+    "hindi": "ठीक है, मैं 30, 7 और 1 दिन पहले याद दिला दूँगा।",
+}
+REMINDERS_OFF: Final[dict[str, str]] = {
+    "english": "Okay, no reminders for this one.",
+    "hinglish": "Theek hai, iske liye reminder nahi.",
+    "hindi": "ठीक है, इसके लिए रिमाइंडर नहीं।",
+}
+SENSITIVE_LINK: Final[dict[str, str]] = {
+    "english": "{title} is a sensitive document, so here is its Drive link instead: {link}",
+    "hinglish": "{title} sensitive document hai, isliye Drive link bhej raha hoon: {link}",
+    "hindi": "{title} संवेदनशील दस्तावेज़ है, इसलिए Drive लिंक भेज रहा हूँ: {link}",
+}
+NOT_FOUND: Final[dict[str, str]] = {
+    "english": "I couldn't find that in the Family Vault. Forward me the document to file it.",
+    "hinglish": "Yeh Family Vault mein nahi mila. Document bhejiye, main file kar dunga.",
+    "hindi": "यह फ़ैमिली वॉल्ट में नहीं मिला। दस्तावेज़ भेजिए, मैं फ़ाइल कर दूँगा।",
 }
 TOO_LARGE: Final[dict[str, str]] = {
     "english": "That file is over 20 MB. Could you send a smaller scan or photo?",
@@ -66,9 +93,9 @@ UNSUPPORTED: Final[dict[str, str]] = {
     "hindi": "अभी मैं सिर्फ़ फ़ोटो और दस्तावेज़ फ़ाइल कर सकता हूँ (PDF सबसे अच्छा)।",
 }
 FAILED: Final[dict[str, str]] = {
-    "english": "Sorry, I couldn't file that just now. Please try again in a little while.",
-    "hinglish": "Maaf kijiye, abhi file nahi ho paya. Thodi der baad phir bhejiye.",
-    "hindi": "माफ़ कीजिए, अभी फ़ाइल नहीं हो पाया। थोड़ी देर बाद फिर भेजें।",
+    "english": "Sorry, I couldn't do that just now. Please try again in a little while.",
+    "hinglish": "Maaf kijiye, abhi nahi ho paya. Thodi der baad phir try kijiye.",
+    "hindi": "माफ़ कीजिए, अभी नहीं हो पाया। थोड़ी देर बाद फिर कोशिश करें।",
 }
 
 

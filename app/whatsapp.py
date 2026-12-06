@@ -27,6 +27,7 @@ class IncomingMessage(BaseModel):
     mime_type: str | None = None
     filename: str | None = None  # documents only
     caption: str | None = None
+    button_id: str | None = None  # a tapped reply button
     group_id: str | None = None  # set when the message came from a group (Phase 2)
 
 
@@ -49,6 +50,7 @@ def parse_messages(payload: dict[str, Any]) -> list[IncomingMessage]:
                         mime_type=media.get("mime_type") if isinstance(media, dict) else None,
                         filename=media.get("filename") if isinstance(media, dict) else None,
                         caption=media.get("caption") if isinstance(media, dict) else None,
+                        button_id=_button_id(msg),
                         group_id=msg.get("group_id"),
                     )
                 )
@@ -56,6 +58,16 @@ def parse_messages(payload: dict[str, Any]) -> list[IncomingMessage]:
 
 
 _MEDIA_TYPES = {"image", "document", "audio", "video", "sticker"}
+
+
+def _button_id(msg: dict[str, Any]) -> str | None:
+    """Reply buttons arrive as interactive.button_reply; template buttons as button.payload."""
+    interactive = msg.get("interactive") or {}
+    reply = interactive.get("button_reply") or {}
+    if reply.get("id"):
+        return str(reply["id"])
+    button = msg.get("button") or {}
+    return str(button["payload"]) if button.get("payload") else None
 
 
 class SendError(Exception):
@@ -81,6 +93,8 @@ class Media(BaseModel):
 class Messenger(Protocol):
     def send_text(self, to: str, body: str) -> None: ...
     def download_media(self, media_id: str, max_bytes: int) -> Media: ...
+    def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]]) -> None: ...
+    def send_document(self, to: str, data: bytes, mime: str, filename: str) -> None: ...
 
 
 class WhatsAppClient:
@@ -99,25 +113,62 @@ class WhatsAppClient:
         self._headers = {"Authorization": f"Bearer {access_token}"}
 
     def send_text(self, to: str, body: str) -> None:
+        self._send(to, {"type": "text", "text": {"preview_url": False, "body": body}})
+
+    def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]]) -> None:
+        """Up to 3 reply buttons as (id, title). Titles are cut to WhatsApp's 20 characters."""
+        self._send(
+            to,
+            {
+                "type": "interactive",
+                "interactive": {
+                    "type": "button",
+                    "body": {"text": body[:1024]},
+                    "action": {
+                        "buttons": [
+                            {"type": "reply", "reply": {"id": bid[:256], "title": title[:20]}}
+                            for bid, title in buttons[:3]
+                        ]
+                    },
+                },
+            },
+        )
+
+    def send_document(self, to: str, data: bytes, mime: str, filename: str) -> None:
+        """Upload the file to WhatsApp from memory and send it. Images go as photos."""
         try:
-            response = self._post(to, body)
+            uploaded = self._http.post(
+                f"{self._url.removesuffix('/messages')}/media",
+                headers=self._headers,
+                data={"messaging_product": "whatsapp", "type": mime},
+                files={"file": (filename, data, mime)},
+            )
+        except httpx.TransportError as error:
+            raise SendError(0, None) from error
+        if uploaded.is_error:
+            raise SendError(uploaded.status_code, _meta_error_code(uploaded))
+        media_id = uploaded.json()["id"]
+        if mime.startswith("image/"):
+            self._send(to, {"type": "image", "image": {"id": media_id}})
+        else:
+            self._send(to, {"type": "document", "document": {"id": media_id, "filename": filename}})
+
+    def _send(self, to: str, message: dict[str, Any]) -> None:
+        try:
+            response = self._http.post(
+                self._url,
+                headers=self._headers,
+                json={
+                    "messaging_product": "whatsapp",
+                    "recipient_type": "individual",
+                    "to": to,
+                    **message,
+                },
+            )
         except httpx.TransportError as error:
             raise SendError(0, None) from error
         if response.is_error:
             raise SendError(response.status_code, _meta_error_code(response))
-
-    def _post(self, to: str, body: str) -> httpx.Response:
-        return self._http.post(
-            self._url,
-            headers=self._headers,
-            json={
-                "messaging_product": "whatsapp",
-                "recipient_type": "individual",
-                "to": to,
-                "type": "text",
-                "text": {"preview_url": False, "body": body},
-            },
-        )
 
     def download_media(self, media_id: str, max_bytes: int) -> Media:
         """Fetch a file the user sent. Bytes stay in memory; nothing touches disk."""

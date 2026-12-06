@@ -17,7 +17,7 @@ from app.family import Family
 from app.llm import Extraction, Extractor
 from app.log import log_event
 from app.masking import mask_ids, scrub
-from app.sheet import Member
+from app.sheet import Member, status_range
 from app.whatsapp import IncomingMessage, MediaTooLarge, Messenger
 
 FILEABLE_TYPES: Final = frozenset({"document", "image"})
@@ -26,6 +26,8 @@ MAX_TITLE: Final = 80
 REMIND_DAYS: Final = "30,7,1"
 FAMILY_FOLDER: Final = "Family"  # where documents go when the person isn't clear
 INDIA: Final = ZoneInfo("Asia/Kolkata")
+REMIND_YES: Final = "remind:yes:"
+REMIND_NO: Final = "remind:no:"
 
 
 @dataclass(frozen=True)
@@ -122,12 +124,13 @@ def file_document(
                 mask_ids(extraction.ids),
                 "yes" if extraction.sensitive else "no",
                 "no",
-                "pending",
+                "confirmed",
                 member.name,
+                scrub(extraction.summary, extraction.ids, stray=False),
             ]
         ],
     )
-    family.append_rows(
+    dates_range = family.append_rows(
         "Dates",
         [
             [
@@ -161,5 +164,17 @@ def file_document(
         unsure=extraction.confidence == "low",
         language=language,
     )
-    messenger.send_text(member.number, receipt)
+    if upcoming and dates_range:
+        # Offer reminders right away, while the member is in the chat.
+        status_cells = status_range("Dates", dates_range)
+        messenger.send_buttons(
+            member.number,
+            f"{receipt}\n\n{replies.in_language(replies.REMIND_OFFER, language)}",
+            [
+                (f"{REMIND_YES}{status_cells}", replies.in_language(replies.YES, language)),
+                (f"{REMIND_NO}{status_cells}", replies.in_language(replies.NO, language)),
+            ],
+        )
+    else:
+        messenger.send_text(member.number, receipt)
     return Filed(title=title, person=person, file_id=file_id, link=link, extraction=extraction)

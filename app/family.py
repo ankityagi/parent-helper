@@ -2,7 +2,7 @@
 
 import time
 from collections import deque
-from typing import Protocol
+from typing import Any, Protocol
 
 from app import drive, sheet
 from app.google_auth import GoogleOAuth
@@ -21,7 +21,10 @@ class Family(Protocol):
     def finish_connect(self, code: str) -> VaultState: ...
     def members(self, refresh: bool = False) -> dict[str, Member] | None: ...
     def store_file(self, person: str, name: str, mime: str, data: bytes) -> tuple[str, str]: ...
-    def append_rows(self, tab: str, rows: list[list[str]]) -> None: ...
+    def append_rows(self, tab: str, rows: list[list[str]]) -> str | None: ...
+    def read_rows(self, tab: str) -> list[list[str]]: ...
+    def set_cells(self, a1_range: str, value: str) -> None: ...
+    def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]: ...
 
 
 class GoogleFamily:
@@ -33,6 +36,7 @@ class GoogleFamily:
         self._members: dict[str, Member] | None = None
         self._members_loaded_at = 0.0
         self._person_folders: dict[str, str] = {}
+        self._headers_checked = False
 
     def connect_url(self, state: str) -> str:
         return self._oauth.authorization_url(state)
@@ -69,10 +73,31 @@ class GoogleFamily:
             self._person_folders[person] = folder_id
         return drive.upload_file(drive_api, folder_id, name, mime, data)
 
-    def append_rows(self, tab: str, rows: list[list[str]]) -> None:
+    def _sheets(self) -> tuple[Any, str]:
         state = self._state()
         _, sheets_api = self._oauth.services(state.refresh_token)
-        sheet.append_rows(sheets_api, state.sheet_id, tab, rows)
+        if not self._headers_checked:
+            # Sheets made before a column was added get the new header once.
+            sheet.write_headers(sheets_api, state.sheet_id, "Documents")
+            self._headers_checked = True
+        return sheets_api, state.sheet_id
+
+    def append_rows(self, tab: str, rows: list[list[str]]) -> str | None:
+        sheets_api, sheet_id = self._sheets()
+        return sheet.append_rows(sheets_api, sheet_id, tab, rows)
+
+    def read_rows(self, tab: str) -> list[list[str]]:
+        sheets_api, sheet_id = self._sheets()
+        return sheet.read_rows(sheets_api, sheet_id, tab)
+
+    def set_cells(self, a1_range: str, value: str) -> None:
+        sheets_api, sheet_id = self._sheets()
+        sheet.set_cells(sheets_api, sheet_id, a1_range, value)
+
+    def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
+        state = self._state()
+        drive_api, _ = self._oauth.services(state.refresh_token)
+        return drive.download_file(drive_api, file_id, max_bytes)
 
     def members(self, refresh: bool = False) -> dict[str, Member] | None:
         """Members from the Sheet, cached for a few minutes. None until Drive is linked."""

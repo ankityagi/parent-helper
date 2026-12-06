@@ -24,6 +24,7 @@ TABS: Final[dict[str, list[str]]] = {
         "Top 5",
         "Status",
         "Added by",
+        "Summary",
     ],
     "Dates": [
         "Document",
@@ -254,17 +255,76 @@ def read_members(sheets: Any, sheet_id: str) -> dict[str, Member]:
     return parse_members(result.get("values", []))
 
 
-def append_rows(sheets: Any, sheet_id: str, tab: str, rows: list[list[str]]) -> None:
-    """Add rows at the bottom of a tab.
+def append_rows(sheets: Any, sheet_id: str, tab: str, rows: list[list[str]]) -> str | None:
+    """Add rows at the bottom of a tab and return the A1 range they landed in.
 
     RAW input, so a title like "=HYPERLINK(...)" stays text and can't run as a formula.
     """
     if not rows:
-        return
-    sheets.spreadsheets().values().append(
+        return None
+    result = (
+        sheets.spreadsheets()
+        .values()
+        .append(
+            spreadsheetId=sheet_id,
+            range=f"{tab}!A1",
+            valueInputOption="RAW",
+            insertDataOption="INSERT_ROWS",
+            body={"values": rows},
+        )
+        .execute()
+    )
+    updated = result.get("updates", {}).get("updatedRange")
+    return str(updated) if updated else None
+
+
+def write_headers(sheets: Any, sheet_id: str, tab: str) -> None:
+    """Bring an older Sheet's header row up to date (e.g. the Summary column)."""
+    sheets.spreadsheets().values().update(
         spreadsheetId=sheet_id,
         range=f"{tab}!A1",
         valueInputOption="RAW",
-        insertDataOption="INSERT_ROWS",
-        body={"values": rows},
+        body={"values": [TABS[tab]]},
     ).execute()
+
+
+def read_rows(sheets: Any, sheet_id: str, tab: str) -> list[list[str]]:
+    """All rows of a tab below the header, as text, padded to the tab's width."""
+    width = len(TABS[tab])
+    result = (
+        sheets.spreadsheets()
+        .values()
+        .get(spreadsheetId=sheet_id, range=f"{tab}!A2:{_column(width)}{MAX_ROWS}")
+        .execute()
+    )
+    return [[*map(str, row), *[""] * width][:width] for row in result.get("values", [])]
+
+
+def set_cells(sheets: Any, sheet_id: str, a1_range: str, value: str) -> None:
+    """Write one value into every cell of a column range, e.g. Dates!G5:G6."""
+    start, _, end = a1_range.partition("!")[2].partition(":")
+    first = int("".join(ch for ch in start if ch.isdigit()))
+    last = int("".join(ch for ch in (end or start) if ch.isdigit()))
+    sheets.spreadsheets().values().update(
+        spreadsheetId=sheet_id,
+        range=a1_range,
+        valueInputOption="RAW",
+        body={"values": [[value]] * (last - first + 1)},
+    ).execute()
+
+
+def _column(number: int) -> str:
+    """1 -> A, 12 -> L."""
+    name = ""
+    while number:
+        number, rem = divmod(number - 1, 26)
+        name = chr(65 + rem) + name
+    return name
+
+
+def status_range(tab: str, appended: str) -> str:
+    """'Dates!A5:G6' -> 'Dates!G5:G6': the Status cells of rows we just appended."""
+    column = _column(TABS[tab].index("Status") + 1)
+    cells = appended.partition("!")[2]
+    rows = ["".join(ch for ch in part if ch.isdigit()) for part in cells.split(":")]
+    return f"{tab}!{column}{rows[0]}:{column}{rows[-1]}"

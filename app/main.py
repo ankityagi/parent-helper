@@ -8,7 +8,9 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from app import replies
+from app.answer import Answerer, ClaudeAnswerer
 from app.config import Settings, get_settings
+from app.conversation import handle_button, handle_text
 from app.drive import folder_url, sheet_url
 from app.family import Family, GoogleFamily, SeenMessages, VaultNotConnected
 from app.google_auth import GoogleOAuth, check_state, make_state
@@ -33,6 +35,7 @@ class Services:
     messenger: Messenger
     family: Family
     extractor: Extractor | None = None
+    answerer: Answerer | None = None
     seen: SeenMessages = field(default_factory=SeenMessages)
     told_strangers: set[str] = field(default_factory=set)
 
@@ -57,11 +60,13 @@ def build_services(settings: Settings) -> Services:
     )
     api_key = settings.anthropic_api_key.get_secret_value()
     extractor = ClaudeExtractor(api_key, settings.extraction_model) if api_key else None
+    answerer = ClaudeAnswerer(api_key, settings.extraction_model) if api_key else None
     return Services(
         settings=settings,
         messenger=messenger,
         family=GoogleFamily(oauth, store),
         extractor=extractor,
+        answerer=answerer,
     )
 
 
@@ -128,7 +133,18 @@ def _handle(services: Services, message: IncomingMessage) -> None:
             services.told_strangers.add(message.sender)
             services.messenger.send_text(message.sender, replies.STRANGER)
         return
-    if message.type == "text" or services.extractor is None:
+    if message.button_id:
+        handle_button(services.family, services.messenger, member, message)
+        return
+    if message.type == "text":
+        if services.answerer is None or not (message.text or "").strip():
+            services.messenger.send_text(
+                message.sender, replies.welcome(member.name, member.language)
+            )
+            return
+        handle_text(services.family, services.messenger, services.answerer, member, message)
+        return
+    if services.extractor is None:
         services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))
         return
     file_document(services.family, services.messenger, services.extractor, member, members, message)

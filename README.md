@@ -24,11 +24,20 @@ This is the alpha, built for one family. See the
 - Send the bot a PDF or photo: it downloads it into memory (20 MB cap), asks Claude
   Haiku 5.5 who it's for, what it is and which dates matter, uploads it to
   `Family Vault/<person>/` in your Drive, and adds rows to Documents, Dates and Log,
-  all marked `pending` for a kid to confirm.
+  plus a short summary of its key facts. Nobody has to confirm anything in the Sheet.
 - Id numbers are masked to their last 4 in code before anything is written.
 - The sender gets a receipt in their language, e.g. "Filed: LIC Jeevan Anand, Ramesh."
 
-Lookups and reminders (weekend 3) come next.
+## What works from weekend 3 (part 1)
+
+- Ask about any filed paper ("Papa ki LIC kab mature hogi?"). The bot answers from the
+  Index summaries, and re-reads the file from Drive when the question needs more detail.
+- Ask for a paper back ("Mera LIC bhejo") and it's sent on WhatsApp. ID and bank papers
+  are sent as a Drive link only.
+- After filing a paper with dates, the bot offers reminders with Yes/No buttons.
+
+The daily reminder messages themselves need the templates in
+[docs/templates.md](docs/templates.md) approved by Meta; that job comes next.
 
 ## Run it locally
 

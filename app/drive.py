@@ -64,3 +64,20 @@ def upload_file(drive: Any, folder_id: str, name: str, mime: str, data: bytes) -
         .execute()
     )
     return str(created["id"]), str(created["webViewLink"])
+
+
+def download_file(drive: Any, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
+    """Read one of our files back into memory. Returns (bytes, mime type, name)."""
+    import io
+
+    from googleapiclient.http import MediaIoBaseDownload
+
+    meta = drive.files().get(fileId=file_id, fields="mimeType,name,size").execute()
+    if int(meta.get("size") or 0) > max_bytes:
+        raise ValueError("file too large")
+    buffer = io.BytesIO()
+    downloader = MediaIoBaseDownload(buffer, drive.files().get_media(fileId=file_id))
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+    return buffer.getvalue(), str(meta["mimeType"]), str(meta["name"])

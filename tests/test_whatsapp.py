@@ -121,3 +121,65 @@ def test_captions_and_filenames_are_parsed() -> None:
     [message] = parse_messages(payload)
     assert message.caption == "Mummy ka PAN"
     assert message.mime_type == "image/jpeg"
+
+
+def recording_client(seen: list[httpx.Request]) -> WhatsAppClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/media"):
+            return httpx.Response(200, json={"id": "up-1"})
+        return httpx.Response(200, json={"messages": [{"id": "wamid.out"}]})
+
+    return WhatsAppClient(
+        "token", "555", "v23.0", http=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+
+
+def test_send_buttons_builds_reply_buttons() -> None:
+    import json
+
+    seen: list[httpx.Request] = []
+    recording_client(seen).send_buttons(
+        "91", "Remind you?", [("remind:yes:Dates!G2:G2", "Yes, remind me please now")]
+    )
+    body = json.loads(seen[0].content)
+    button = body["interactive"]["action"]["buttons"][0]["reply"]
+    assert button == {"id": "remind:yes:Dates!G2:G2", "title": "Yes, remind me pleas"}
+
+
+def test_send_document_uploads_then_sends() -> None:
+    import json
+
+    seen: list[httpx.Request] = []
+    recording_client(seen).send_document("91", b"%PDF", "application/pdf", "LIC.pdf")
+    assert str(seen[0].url) == "https://graph.facebook.com/v23.0/555/media"
+    body = json.loads(seen[1].content)
+    assert body["document"] == {"id": "up-1", "filename": "LIC.pdf"}
+
+
+def test_button_replies_are_parsed() -> None:
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "from": "91",
+                                    "id": "w",
+                                    "type": "interactive",
+                                    "interactive": {
+                                        "type": "button_reply",
+                                        "button_reply": {"id": "remind:no:x"},
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    [message] = parse_messages(payload)
+    assert message.button_id == "remind:no:x"
