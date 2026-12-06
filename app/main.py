@@ -1,6 +1,7 @@
 """The alpha app: WhatsApp webhook, Drive connect, and (later) the daily reminder job."""
 
 import contextlib
+import dataclasses
 import html
 from dataclasses import dataclass, field
 
@@ -121,6 +122,9 @@ def _handle(services: Services, message: IncomingMessage) -> None:
         # Someone may have just been added to the Members tab: read it again once.
         members = services.family.members(refresh=True) or members
         member = find_member(members, message.sender)
+    if member is not None and member.number != message.sender:
+        # Typed without the country code: always answer the number WhatsApp gave us.
+        member = dataclasses.replace(member, number=message.sender)
     log_event(
         "message_received",
         wa_message_id=message.id,
