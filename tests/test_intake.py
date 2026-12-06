@@ -201,3 +201,11 @@ def test_drive_name() -> None:
     day = dt.date(2026, 12, 5)
     assert drive_name(day, "PAN card", "image/jpeg", None) == "2026-12-05 PAN card.jpg"
     assert drive_name(day, "Will", "application/pdf", "will.final.PDF") == "2026-12-05 Will.PDF"
+
+
+def test_receipt_goes_to_the_whatsapp_number_not_the_sheet_spelling() -> None:
+    local = Member(name="Ankit Tyagi", number="4155550100", role="admin", language="english")
+    plain = LIC.model_copy(update={"dates": []})
+    client, messenger, _, _ = make_client(plain, family=FakeFamily({local.number: local}))
+    post(client, document_payload("14155550100"))
+    assert messenger.sent[0][0] == "14155550100"
