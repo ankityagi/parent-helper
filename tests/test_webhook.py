@@ -4,6 +4,11 @@ from app.main import Services
 from tests.conftest import PAPA, FakeFamily, FakeMessenger, signed, text_payload
 
 
+def test_health_answers_on_both_paths(client: TestClient) -> None:
+    assert client.get("/health").text == "ok"
+    assert client.get("/healthz").text == "ok"
+
+
 def test_meta_verification_handshake(client: TestClient) -> None:
     params = {"hub.mode": "subscribe", "hub.verify_token": "verify-me", "hub.challenge": "42"}
     response = client.get("/webhook", params=params)

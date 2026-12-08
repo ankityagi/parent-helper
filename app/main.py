@@ -187,6 +187,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         sent = send_due_reminders(services_.family, services_.messenger, members, today)
         return {"sent": sent}
 
+    # Cloud Run's front end answers /healthz itself, so check /health there.
+    @app.get("/health", response_class=PlainTextResponse)
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz() -> str:
         return "ok"

@@ -27,7 +27,8 @@ file on your computer (gitignored) or in Secret Manager.
    - **On Cloud Run:** do sections 2 to 4 below with just the four WhatsApp secrets
      and `--set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,ECHO_MODE=true"`, then copy the
      service URL.
-3. Check it's up: `https://<url>/healthz` should say `ok`.
+3. Check it's up: `https://<url>/health` should say `ok`. (On Cloud Run use `/health`:
+   Google's front end answers `/healthz` itself with a 404.)
 4. In the Meta app, WhatsApp > Configuration > Webhook > Edit: callback URL
    `https://<url>/webhook`, verify token = your `WHATSAPP_VERIFY_TOKEN`. Click
    **Verify and save**, then under Webhook fields **Subscribe** to `messages`.
@@ -120,11 +121,15 @@ expired: open `/connect` again).
 ## 2. Google Cloud
 
 ```sh
-gcloud projects create parent-helper-alpha
+# Install: brew install --cask google-cloud-sdk, or curl https://sdk.cloud.google.com | bash
+gcloud auth login
+gcloud projects create parent-helper-alpha   # the alpha runs in parent-helper-516820
 gcloud config set project parent-helper-alpha
+# The project needs an open billing account linked (Billing > My projects > Change billing).
+gcloud billing projects describe parent-helper-alpha   # billingEnabled: true
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com secretmanager.googleapis.com \
-  drive.googleapis.com sheets.googleapis.com
+  cloudscheduler.googleapis.com drive.googleapis.com sheets.googleapis.com
 ```
 
 1. OAuth consent screen: **External**, publishing status **Testing**, add your Google
@@ -144,6 +149,8 @@ printf '%s' 'the-value' | gcloud secrets versions add whatsapp-app-secret --data
 # ...repeat for each secret. Pick random strings for the verify token and admin key.
 
 gcloud secrets create family-vault-state --replication-policy=automatic
+# Already linked Drive on your laptop? Carry the link over instead of reconnecting:
+gcloud secrets versions add family-vault-state --data-file=.vault-state.json
 ```
 
 Give the Cloud Run service account access (the default compute account unless you
@@ -155,6 +162,10 @@ gcloud projects add-iam-policy-binding parent-helper-alpha \
   --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
 gcloud secrets add-iam-policy-binding family-vault-state \
   --member="serviceAccount:$SA" --role=roles/secretmanager.secretVersionAdder
+# Deploying with --source builds as this account too:
+for role in roles/cloudbuild.builds.builder roles/run.builder; do
+  gcloud projects add-iam-policy-binding parent-helper-alpha --member="serviceAccount:$SA" --role=$role
+done
 ```
 
 ## 4. Deploy
@@ -165,17 +176,24 @@ afterwards, which needs the CPU to stay on after the response.
 ```sh
 gcloud run deploy parent-helper --source . --region asia-south1 \
   --allow-unauthenticated --no-cpu-throttling --min-instances 0 --max-instances 2 \
-  --set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,GOOGLE_CLIENT_ID=...,PUBLIC_BASE_URL=https://...,GCP_PROJECT=parent-helper-alpha" \
+  --set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,GOOGLE_CLIENT_ID=...,PUBLIC_BASE_URL=https://...,GCP_PROJECT=parent-helper-alpha,STATE_BACKEND=secret-manager,ECHO_MODE=false" \
   --set-secrets "WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,WHATSAPP_APP_SECRET=whatsapp-app-secret:latest,WHATSAPP_ACCESS_TOKEN=whatsapp-access-token:latest,GOOGLE_CLIENT_SECRET=google-client-secret:latest,ADMIN_CONNECT_KEY=admin-connect-key:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest"
 ```
 
-`PUBLIC_BASE_URL` is the service URL that the first deploy prints; redeploy once with it set.
+`PUBLIC_BASE_URL` is the service URL that the first deploy prints; set it once with
+`gcloud run services update parent-helper --region asia-south1 --update-env-vars PUBLIC_BASE_URL=https://...`.
+
+Use the permanent system-user token (step 1.6) for `whatsapp-access-token`: the 24-hour
+test token stops the bot every day. To rotate it, add a new secret version and run the
+same `services update` so a new revision reads it.
 
 ## 5. Connect everything
 
 1. In the Meta app, WhatsApp > Configuration: callback URL `https://<url>/webhook`,
    verify token = your `whatsapp-verify-token`, subscribe to the **messages** field.
-2. Open `https://<url>/connect?key=<admin-connect-key>` and sign in with Google.
+2. Skip this if you carried `.vault-state.json` over in section 3. Otherwise add
+   `https://<url>/oauth/callback` as a redirect URI on the OAuth client, then open
+   `https://<url>/connect?key=<admin-connect-key>` and sign in with Google.
    This creates the **Family Vault** folder and the **Family Index** Sheet.
 3. Fill in the Members tab: name, WhatsApp number with country code, role, language.
 4. Send "hi" to the test number from a family phone. You should get a welcome back
