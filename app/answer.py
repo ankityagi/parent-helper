@@ -8,11 +8,11 @@ answer, and dropped. A text that states a fact is saved as a Facts row instead.
 
 import datetime as dt
 from dataclasses import dataclass
-from typing import Final, Literal, Protocol
+from typing import Any, Final, Literal, Protocol
 
 import anthropic
 from anthropic.types import ContentBlockParam
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.llm import file_blocks
 from app.log import log_event
@@ -54,7 +54,15 @@ class IndexedFact:
     added_by: str
 
 
+def _all_required(schema: dict[str, Any]) -> None:
+    """Structured output may leave out any field not marked required, and the model
+    did skip `facts`. Defaults stay for Python; the model must fill every field."""
+    schema["required"] = list(schema.get("properties", {}))
+
+
 class NewFact(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_all_required)
+
     person: str = Field(description="Whose fact it is: a family member's name, or Family")
     topic: str = Field(description="A short label, e.g. PAN number, Family doctor, Locker")
     value: str = Field(description="The fact itself, exactly as given, numbers in full")
@@ -64,6 +72,8 @@ class NewFact(BaseModel):
 
 
 class Route(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_all_required)
+
     intent: Intent = Field(
         description=(
             "answer: a question about the family's papers or saved facts. send: they want "
@@ -115,9 +125,10 @@ Work out what the family member wants:
 reply, briefly, like a helpful relative. Name the document you used, or put \
 the facts you used in fact_refs. Some fact values are masked (xxxx1234): give \
 them exactly as masked, and the full value will be linked for them.
-- They are telling you something to keep (a phone number, a doctor, an id \
-number, where something is kept, a bank or policy detail): intent remember. \
-Put each fact in facts, with the value exactly as written, and mark id, \
+- They are telling you something to keep (an address, a phone number, a \
+doctor, an id number, where something is kept, a bank or policy detail): \
+intent remember. Put each fact in facts, with the value exactly as written \
+(a multi-line address stays whole, lines joined with ", "), and mark id, \
 account, policy and card numbers sensitive. "Mera" or "my" means the asker. \
 Use the family members' names below for person, or Family. facts must \
 never be empty with intent remember: one entry per thing to keep. Leave \

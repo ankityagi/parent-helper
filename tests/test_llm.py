@@ -96,3 +96,15 @@ def test_route_sends_the_index_and_question_as_data() -> None:
     assert "summary: Sum 5 lakh" in text
     assert "Reply in: Hinglish" in text
     assert text.endswith("Question:\nkab?")
+
+
+def test_route_schema_makes_the_model_fill_facts() -> None:
+    from anthropic.lib._parse._transform import transform_schema
+
+    from app.answer import Route
+
+    schema = transform_schema(Route)
+    assert set(schema["required"]) == set(schema["properties"])
+    assert "facts" in schema["required"]
+    fact_schema = schema["$defs"]["NewFact"]
+    assert set(fact_schema["required"]) == set(fact_schema["properties"])
