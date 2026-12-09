@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from app import replies
+from app import pages, replies
 from app.answer import Answerer, ClaudeAnswerer
 from app.config import Settings, get_settings
 from app.conversation import handle_button, handle_text
@@ -186,6 +186,18 @@ def create_app(services: Services | None = None) -> FastAPI:
         today = dt.datetime.now(INDIA).date()
         sent = send_due_reminders(services_.family, services_.messenger, members, today)
         return {"sent": sent}
+
+    @app.get("/", response_class=HTMLResponse)
+    def home() -> str:
+        return pages.HOME
+
+    @app.get("/privacy", response_class=HTMLResponse)
+    def privacy() -> str:
+        return pages.PRIVACY
+
+    @app.get("/terms", response_class=HTMLResponse)
+    def terms() -> str:
+        return pages.TERMS
 
     # Cloud Run's front end answers /healthz itself, so check /health there.
     @app.get("/health", response_class=PlainTextResponse)
