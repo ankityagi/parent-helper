@@ -114,7 +114,7 @@ def handle_text(
     )
 
     if route.intent == "remember":
-        _save_facts(family, messenger, member, route.facts, message.id, moment)
+        _save_facts(family, messenger, member, route.facts, message.id, moment, route.reply)
         return
 
     if route.intent == "send":
@@ -156,12 +156,18 @@ def _save_facts(
     new_facts: list[NewFact],
     message_id: str,
     moment: dt.datetime,
+    fallback: str = "",
 ) -> None:
     keep = [fact for fact in new_facts if fact.value.strip()]
-    if not keep or any(is_secret(fact.topic, fact.value) for fact in keep):
-        reply = replies.NO_SECRETS if keep else replies.FAILED
+    if not keep:
+        # The model said "remember" but found nothing to keep: say what it did write, or ask.
+        log_event("facts_empty", wa_message_id=message_id)
+        text = fallback or replies.in_language(replies.NOTHING_TO_SAVE, member.language)
+        messenger.send_text(member.number, text)
+        return
+    if any(is_secret(fact.topic, fact.value) for fact in keep):
         log_event("facts_refused", wa_message_id=message_id, count=len(keep))
-        messenger.send_text(member.number, replies.in_language(reply, member.language))
+        messenger.send_text(member.number, replies.in_language(replies.NO_SECRETS, member.language))
         return
     today = moment.date().isoformat()
     rows: list[list[str]] = []

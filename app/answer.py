@@ -119,7 +119,10 @@ them exactly as masked, and the full value will be linked for them.
 number, where something is kept, a bank or policy detail): intent remember. \
 Put each fact in facts, with the value exactly as written, and mark id, \
 account, policy and card numbers sensitive. "Mera" or "my" means the asker. \
-Use the family members' names below for person, or Family. Leave reply empty.
+Use the family members' names below for person, or Family. facts must \
+never be empty with intent remember: one entry per thing to keep. Leave \
+reply empty. A question about something ("kya hai?", "what is") is never \
+remember, even if no saved fact answers it.
 - Never save passwords, PINs, OTPs or CVVs: intent other, and say kindly that \
 you don't keep those and they should stay with the family.
 - A question the summaries can't answer but a document probably can (a \

@@ -247,3 +247,11 @@ def test_plain_facts_are_answered_without_a_link() -> None:
     post(client, text_payload(PAPA.number, "Doctor ka number?"))
     assert messenger.sent == [(PAPA.number, "Dr Mehta, 98100 12345.")]
     assert "Log" not in family.rows
+
+
+def test_remember_with_nothing_to_keep_asks_instead_of_failing() -> None:
+    client, messenger, family, _ = setup(remember())
+    post(client, text_payload(PAPA.number, "yaad rakhna"))
+    assert "Facts" not in family.rows
+    assert "save" in messenger.sent[0][1]
+    assert "Maaf" not in messenger.sent[0][1]

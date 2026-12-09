@@ -124,6 +124,19 @@ NO_SECRETS: Final[dict[str, str]] = {
     "hinglish": "Main password, PIN, OTP ya CVV save nahi karta. Inhe family mein hi rakhiye.",
     "hindi": "मैं पासवर्ड, PIN, OTP या CVV सेव नहीं करता। इन्हें परिवार में ही रखें।",
 }
+NOTHING_TO_SAVE: Final[dict[str, str]] = {
+    "english": (
+        "I couldn't tell what to save. Try it as one line, like: "
+        "Papa's doctor is Dr Mehta, 98100 12345."
+    ),
+    "hinglish": (
+        "Samajh nahi aaya kya save karna hai. Ek line mein likhiye, jaise: "
+        "Papa ke doctor Dr Mehta hain, 98100 12345."
+    ),
+    "hindi": (
+        "समझ नहीं आया क्या सेव करना है। एक लाइन में लिखिए, जैसे: पापा के डॉक्टर Dr Mehta हैं, 98100 12345।"
+    ),
+}
 SENSITIVE_FACT_LINK: Final[dict[str, str]] = {
     "english": "The full number is in the Facts tab of the Family Index: {link}",
     "hinglish": "Poora number Family Index ke Facts tab mein hai: {link}",
