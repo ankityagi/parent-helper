@@ -25,6 +25,7 @@ class Family(Protocol):
     def read_rows(self, tab: str) -> list[list[str]]: ...
     def set_cells(self, a1_range: str, value: str) -> None: ...
     def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]: ...
+    def tab_link(self, tab: str) -> str: ...
 
 
 class GoogleFamily:
@@ -37,6 +38,7 @@ class GoogleFamily:
         self._members_loaded_at = 0.0
         self._person_folders: dict[str, str] = {}
         self._headers_checked = False
+        self._tab_ids: dict[str, int] = {}
 
     def connect_url(self, state: str) -> str:
         return self._oauth.authorization_url(state)
@@ -55,6 +57,8 @@ class GoogleFamily:
         self._store.save(state)
         self._members = None
         self._person_folders.clear()
+        self._tab_ids.clear()
+        self._headers_checked = False
         return state
 
     def _state(self) -> VaultState:
@@ -79,6 +83,8 @@ class GoogleFamily:
         if not self._headers_checked:
             # Sheets made before a column was added get the new header once.
             sheet.write_headers(sheets_api, state.sheet_id, "Documents")
+            # Sheets made before a tab was added get the tab once.
+            self._tab_ids["Facts"] = sheet.ensure_tab(sheets_api, state.sheet_id, "Facts")
             self._headers_checked = True
         return sheets_api, state.sheet_id
 
@@ -93,6 +99,12 @@ class GoogleFamily:
     def set_cells(self, a1_range: str, value: str) -> None:
         sheets_api, sheet_id = self._sheets()
         sheet.set_cells(sheets_api, sheet_id, a1_range, value)
+
+    def tab_link(self, tab: str) -> str:
+        sheets_api, sheet_id = self._sheets()
+        if tab not in self._tab_ids:
+            self._tab_ids[tab] = sheet.ensure_tab(sheets_api, sheet_id, tab)
+        return sheet.tab_url(sheet_id, self._tab_ids[tab])
 
     def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
         state = self._state()

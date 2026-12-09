@@ -39,6 +39,8 @@ TABS: Final[dict[str, list[str]]] = {
     "Contacts": ["Person", "Name", "Role", "Phone"],
     "Members": ["Name", "WhatsApp number", "Role", "Language"],
     "Log": ["Time", "Member", "Action", "Document", "WhatsApp message id"],
+    # Things a member told the bot in a text: a doctor's number, a PAN, a locker number.
+    "Facts": ["Added on", "Person", "Topic", "Fact", "Sensitive", "Added by"],
 }
 
 YES_NO: Final = ["yes", "no"]
@@ -62,6 +64,7 @@ DROPDOWNS: Final[dict[tuple[str, str], list[str]]] = {
     ("Medicines", "Active"): YES_NO,
     ("Members", "Role"): ["admin", "sibling", "parent"],
     ("Members", "Language"): ["english", "hindi", "hinglish"],
+    ("Facts", "Sensitive"): YES_NO,
 }
 
 
@@ -298,6 +301,43 @@ def read_rows(sheets: Any, sheet_id: str, tab: str) -> list[list[str]]:
         .execute()
     )
     return [[*map(str, row), *[""] * width][:width] for row in result.get("values", [])]
+
+
+def ensure_tab(sheets: Any, sheet_id: str, tab: str) -> int:
+    """Return the tab's sheetId, adding it (with its header row) to an older Sheet first."""
+    meta = sheets.spreadsheets().get(spreadsheetId=sheet_id, fields="sheets.properties").execute()
+    for entry in meta.get("sheets", []):
+        properties = entry["properties"]
+        if properties.get("title") == tab:
+            return int(properties["sheetId"])
+    added = (
+        sheets.spreadsheets()
+        .batchUpdate(
+            spreadsheetId=sheet_id,
+            body={
+                "requests": [
+                    {
+                        "addSheet": {
+                            "properties": {
+                                "title": tab,
+                                "gridProperties": {
+                                    "frozenRowCount": 1,
+                                    "columnCount": len(TABS[tab]),
+                                },
+                            }
+                        }
+                    }
+                ]
+            },
+        )
+        .execute()
+    )
+    write_headers(sheets, sheet_id, tab)
+    return int(added["replies"][0]["addSheet"]["properties"]["sheetId"])
+
+
+def tab_url(sheet_id: str, tab_id: int) -> str:
+    return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit#gid={tab_id}"
 
 
 def set_cells(sheets: Any, sheet_id: str, a1_range: str, value: str) -> None:

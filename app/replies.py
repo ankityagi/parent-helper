@@ -110,3 +110,26 @@ def filed(title: str, person: str, dates: list[str], unsure: bool, language: str
     if unsure:
         parts.append(_pick(_UNSURE, language))
     return " ".join(parts)
+
+
+_SAVED: Final[dict[str, str]] = {
+    "english": "Saved for the family: {items}. Anyone in the family can ask me for it.",
+    "hinglish": (
+        "Family ke liye save kar liya: {items}. Family mein koi bhi mujhse pooch sakta hai."
+    ),
+    "hindi": "परिवार के लिए सेव कर लिया: {items}। परिवार में कोई भी मुझसे पूछ सकता है।",
+}
+NO_SECRETS: Final[dict[str, str]] = {
+    "english": "I don't keep passwords, PINs, OTPs or CVVs. Please keep those within the family.",
+    "hinglish": "Main password, PIN, OTP ya CVV save nahi karta. Inhe family mein hi rakhiye.",
+    "hindi": "मैं पासवर्ड, PIN, OTP या CVV सेव नहीं करता। इन्हें परिवार में ही रखें।",
+}
+SENSITIVE_FACT_LINK: Final[dict[str, str]] = {
+    "english": "The full number is in the Facts tab of the Family Index: {link}",
+    "hinglish": "Poora number Family Index ke Facts tab mein hai: {link}",
+    "hindi": "पूरा नंबर फ़ैमिली इंडेक्स के Facts टैब में है: {link}",
+}
+
+
+def saved(items: list[str], language: str) -> str:
+    return _pick(_SAVED, language).format(items="; ".join(items))

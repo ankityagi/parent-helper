@@ -127,3 +127,47 @@ def test_documents_tab_has_a_summary_column() -> None:
     from app.sheet import TABS
 
     assert TABS["Documents"][-1] == "Summary"
+
+
+class _Call:
+    def __init__(self, result: object) -> None:
+        self._result = result
+
+    def execute(self) -> object:
+        return self._result
+
+
+class _FakeSheets:
+    def __init__(self, titles: list[str]) -> None:
+        self.titles = titles
+        self.batches: list[object] = []
+        self.updates: list[object] = []
+
+    def spreadsheets(self) -> "_FakeSheets":
+        return self
+
+    def values(self) -> "_FakeSheets":
+        return self
+
+    def get(self, **_: object) -> _Call:
+        sheets = [{"properties": {"title": t, "sheetId": i}} for i, t in enumerate(self.titles)]
+        return _Call({"sheets": sheets})
+
+    def batchUpdate(self, **kwargs: object) -> _Call:  # noqa: N802
+        self.batches.append(kwargs["body"])
+        return _Call({"replies": [{"addSheet": {"properties": {"sheetId": 77}}}]})
+
+    def update(self, **kwargs: object) -> _Call:
+        self.updates.append(kwargs["body"])
+        return _Call({})
+
+
+def test_ensure_tab_adds_facts_to_an_older_sheet_once() -> None:
+    from app.sheet import ensure_tab
+
+    old = _FakeSheets(["Documents", "Log"])
+    assert ensure_tab(old, "s", "Facts") == 77
+    assert old.updates == [{"values": [TABS["Facts"]]}]
+    current = _FakeSheets(["Documents", "Facts"])
+    assert ensure_tab(current, "s", "Facts") == 1
+    assert current.batches == []

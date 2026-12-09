@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from app.answer import IndexedDoc, Route
+from app.answer import IndexedDoc, IndexedFact, NewFact, Route
 from app.main import Services, create_app
 from tests.conftest import PAPA, FakeFamily, FakeMessenger, make_settings, signed, text_payload
 
@@ -53,14 +53,25 @@ class FakeAnswerer:
         self.route_result = route
         self.file_answer = file_answer
         self.seen_docs: list[IndexedDoc] = []
+        self.seen_facts: list[IndexedFact] = []
+        self.seen_people: list[str] = []
         self.questions: list[str] = []
         self.file_reads: list[tuple[str, bytes]] = []
 
     def route(
-        self, question: str, asker: str, language: str, docs: list[IndexedDoc], today: dt.date
+        self,
+        question: str,
+        asker: str,
+        language: str,
+        docs: list[IndexedDoc],
+        facts: list[IndexedFact],
+        people: list[str],
+        today: dt.date,
     ) -> Route:
         self.questions.append(question)
         self.seen_docs = docs
+        self.seen_facts = facts
+        self.seen_people = people
         return self.route_result
 
     def read_and_answer(
@@ -169,3 +180,70 @@ def test_a_forged_button_cannot_write_elsewhere() -> None:
     post(client, button_payload("remind:yes:Members!B2:B2"))
     assert family.cell_writes == []
     assert messenger.sent == []
+
+
+PAN_FACT = ["2026-12-09", "Ramesh Tyagi", "PAN number", "ABCDE1234F", "yes", "Ankit Tyagi"]
+DOCTOR_FACT = [
+    "2026-12-09",
+    "Ramesh Tyagi",
+    "Family doctor",
+    "Dr Mehta, 98100 12345",
+    "no",
+    "Ankit Tyagi",
+]
+
+
+def remember(*facts: NewFact) -> Route:
+    return Route(intent="remember", needs_file=False, reply="", facts=list(facts))
+
+
+def test_a_stated_fact_is_saved_for_the_family() -> None:
+    fact = NewFact(
+        person="Ramesh Tyagi", topic="Family doctor", value="Dr Mehta, 98100 12345", sensitive=False
+    )
+    client, messenger, family, answerer = setup(remember(fact))
+    post(client, text_payload(PAPA.number, "Hamare doctor Dr Mehta hain, 98100 12345"))
+    assert family.rows["Facts"][0][1:] == [*DOCTOR_FACT[1:5], PAPA.name]
+    assert "Dr Mehta, 98100 12345" in messenger.sent[0][1]
+    assert family.rows["Log"][0][2:4] == ["saved", "Family doctor"]
+    assert answerer.seen_people == [PAPA.name]
+
+
+def test_an_id_number_is_saved_whole_but_masked_in_the_reply() -> None:
+    # The model forgot the flag: the code still sees a PAN and marks it sensitive.
+    fact = NewFact(person="Ramesh Tyagi", topic="PAN", value="ABCDE1234F", sensitive=False)
+    client, messenger, family, _ = setup(remember(fact))
+    post(client, text_payload(PAPA.number, "Papa ka PAN ABCDE1234F hai"))
+    assert family.rows["Facts"][0][3:5] == ["ABCDE1234F", "yes"]
+    assert "ABCDE1234F" not in messenger.sent[0][1]
+    assert "xxxx234F" in messenger.sent[0][1]
+
+
+def test_passwords_and_pins_are_never_saved() -> None:
+    fact = NewFact(person="Ramesh Tyagi", topic="ATM PIN", value="4321", sensitive=True)
+    client, messenger, family, _ = setup(remember(fact))
+    post(client, text_payload(PAPA.number, "Papa ka ATM PIN 4321 hai"))
+    assert "Facts" not in family.rows
+    assert "PIN" in messenger.sent[0][1]
+
+
+def test_another_member_gets_saved_facts_with_ids_masked() -> None:
+    route = Route(intent="answer", needs_file=False, reply="PAN xxxx234F hai.", fact_refs=[1])
+    client, messenger, family, answerer = setup(route)
+    family.rows["Facts"] = [PAN_FACT, DOCTOR_FACT]
+    post(client, text_payload(PAPA.number, "Papa ka PAN kya hai?"))
+    assert [fact.value for fact in answerer.seen_facts] == ["xxxx234F", "Dr Mehta, 98100 12345"]
+    reply = messenger.sent[0][1]
+    assert reply.startswith("PAN xxxx234F hai.")
+    assert "https://sheet.example/facts" in reply
+    assert "ABCDE1234F" not in reply
+    assert family.rows["Log"][0][2:4] == ["link", "PAN number"]
+
+
+def test_plain_facts_are_answered_without_a_link() -> None:
+    route = Route(intent="answer", needs_file=False, reply="Dr Mehta, 98100 12345.", fact_refs=[2])
+    client, messenger, family, _ = setup(route)
+    family.rows["Facts"] = [PAN_FACT, DOCTOR_FACT]
+    post(client, text_payload(PAPA.number, "Doctor ka number?"))
+    assert messenger.sent == [(PAPA.number, "Dr Mehta, 98100 12345.")]
+    assert "Log" not in family.rows

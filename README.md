@@ -40,6 +40,18 @@ This is the alpha, built for one family. See the
 - A daily job (`POST /cron/reminders`) reminds everyone 30, 7 and 1 days before each
   date whose reminder is on. See [docs/setup.md](docs/setup.md#6-daily-reminders).
 
+## Facts told in a text
+
+- Tell the bot something worth keeping ("Papa ka PAN ABCDE1234F hai", "Hamare doctor
+  Dr Mehta hain, 98100 12345"). It recognises the fact itself and adds a row to the
+  **Facts** tab of the Family Index (added automatically to older Sheets). The reply
+  confirms what was saved.
+- Anyone in the family can then ask for it. Id, account, policy and card numbers are
+  marked sensitive (by the model and by a check in code): the model only ever sees them
+  masked, and the reply gives the last 4 plus a link to the Facts tab, like ID papers.
+  Each such link is written to the Log tab.
+- Passwords, PINs, OTPs and CVVs are never saved.
+
 Notices and reminders use the templates in [docs/templates.md](docs/templates.md), which
 Meta has to approve first.
 
