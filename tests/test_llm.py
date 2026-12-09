@@ -66,7 +66,7 @@ def test_refusal_or_cutoff_files_it_as_low_confidence() -> None:
 
 
 def test_route_sends_the_index_and_question_as_data() -> None:
-    from app.answer import ClaudeAnswerer, IndexedDoc, Route
+    from app.answer import ClaudeAnswerer, IndexedDoc, IndexedFact, Route
 
     route = Route(intent="answer", refs=[1], needs_file=False, reply="ok")
     messages = FakeMessages(route)  # type: ignore[arg-type]
@@ -83,8 +83,15 @@ def test_route_sends_the_index_and_question_as_data() -> None:
         "Sum 5 lakh",
         ("maturity 2031-03-28",),
     )
-    assert answerer.route("kab?", "Ramesh", "hinglish", [doc], dt.date(2026, 12, 6)) == route
+    fact = IndexedFact(1, "Ramesh", "PAN number", "xxxx234F", True, "2026-12-09", "Ankit")
+    people = ["Ramesh", "Ankit"]
+    result = answerer.route(
+        "kab?", "Ramesh", "hinglish", [doc], [fact], people, dt.date(2026, 12, 6)
+    )
+    assert result == route
     text = messages.kwargs["messages"][0]["content"]
+    assert "fact 1: PAN number | person: Ramesh | value: xxxx234F" in text
+    assert "Family members: Ramesh, Ankit" in text
     assert "ref 1: LIC | person: Ramesh" in text
     assert "summary: Sum 5 lakh" in text
     assert "Reply in: Hinglish" in text

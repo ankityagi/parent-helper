@@ -149,7 +149,8 @@ def _handle(services: Services, message: IncomingMessage) -> None:
                 message.sender, replies.welcome(member.name, member.language)
             )
             return
-        handle_text(services.family, services.messenger, services.answerer, member, message)
+        people = [known.name for known in members.values()]
+        handle_text(services.family, services.messenger, services.answerer, member, message, people)
         return
     if services.extractor is None:
         services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))

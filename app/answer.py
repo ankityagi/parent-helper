@@ -1,8 +1,9 @@
 """Answering family questions from the Index, and from the file itself when needed.
 
-Claude first reads the Index rows (titles, people, summaries, dates) to work
-out what the member wants. If the summary isn't enough, the one matching file
-is pulled from Drive into memory, read for this answer, and dropped.
+Claude first reads the Index rows (titles, people, summaries, dates, and facts
+members told the bot) to work out what the member wants. If the summary isn't
+enough, the one matching file is pulled from Drive into memory, read for this
+answer, and dropped. A text that states a fact is saved as a Facts row instead.
 """
 
 import datetime as dt
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field
 from app.llm import file_blocks
 from app.log import log_event
 
-Intent = Literal["answer", "send", "help", "other"]
+Intent = Literal["answer", "send", "remember", "help", "other"]
 LANGUAGE_STYLE: Final[dict[str, str]] = {
     "english": "English",
     "hinglish": "Hinglish: Hindi in Latin script, mixed with English words, as Indians text",
@@ -40,15 +41,44 @@ class IndexedDoc:
     dates: tuple[str, ...]  # "maturity 2031-03-28 (500000)"
 
 
+@dataclass(frozen=True)
+class IndexedFact:
+    """One Facts row as the model sees it. Sensitive values are already masked."""
+
+    ref: int
+    person: str
+    topic: str
+    value: str
+    sensitive: bool
+    added_on: str
+    added_by: str
+
+
+class NewFact(BaseModel):
+    person: str = Field(description="Whose fact it is: a family member's name, or Family")
+    topic: str = Field(description="A short label, e.g. PAN number, Family doctor, Locker")
+    value: str = Field(description="The fact itself, exactly as given, numbers in full")
+    sensitive: bool = Field(
+        description="True for id, account, policy, card or other identity numbers"
+    )
+
+
 class Route(BaseModel):
     intent: Intent = Field(
         description=(
-            "answer: a question about the family's papers. send: they want a document "
-            "itself. help: greeting or asking what the bot does. other: anything else."
+            "answer: a question about the family's papers or saved facts. send: they want "
+            "a document itself. remember: they are telling you a fact to keep. help: "
+            "greeting or asking what the bot does. other: anything else."
         )
     )
     refs: list[int] = Field(
         default_factory=list, description="The ref numbers of the matching documents, best first"
+    )
+    fact_refs: list[int] = Field(
+        default_factory=list, description="The fact numbers the reply uses"
+    )
+    facts: list[NewFact] = Field(
+        default_factory=list, description="With intent remember: the facts to save"
     )
     needs_file: bool = Field(
         description="True only if the summaries and dates can't answer and the file must be read"
@@ -58,7 +88,14 @@ class Route(BaseModel):
 
 class Answerer(Protocol):
     def route(
-        self, question: str, asker: str, language: str, docs: list[IndexedDoc], today: dt.date
+        self,
+        question: str,
+        asker: str,
+        language: str,
+        docs: list[IndexedDoc],
+        facts: list[IndexedFact],
+        people: list[str],
+        today: dt.date,
     ) -> Route: ...
 
     def read_and_answer(
@@ -67,18 +104,30 @@ class Answerer(Protocol):
 
 
 ROUTE_PROMPT: Final = """\
-You are the family's WhatsApp assistant for their important papers. The \
-family's documents are listed below, one per ref, with a short summary and \
-any due dates. The papers themselves are in the family's Google Drive.
+You are the family's WhatsApp assistant for their important papers and \
+facts. The family's documents are listed below, one per ref, with a short \
+summary and any due dates. The papers themselves are in the family's Google \
+Drive. Below them are facts family members told you, one per fact number, \
+newest last; when two say different things, the newer one is right.
 
 Work out what the family member wants:
-- A question you can answer from the summaries and dates: answer it in reply, \
-briefly, like a helpful relative. Name the document you used.
+- A question you can answer from the summaries, dates or facts: answer it in \
+reply, briefly, like a helpful relative. Name the document you used, or put \
+the facts you used in fact_refs. Some fact values are masked (xxxx1234): give \
+them exactly as masked, and the full value will be linked for them.
+- They are telling you something to keep (a phone number, a doctor, an id \
+number, where something is kept, a bank or policy detail): intent remember. \
+Put each fact in facts, with the value exactly as written, and mark id, \
+account, policy and card numbers sensitive. "Mera" or "my" means the asker. \
+Use the family members' names below for person, or Family. Leave reply empty.
+- Never save passwords, PINs, OTPs or CVVs: intent other, and say kindly that \
+you don't keep those and they should stay with the family.
 - A question the summaries can't answer but a document probably can (a \
 clause, a phone number, an exclusion): set needs_file and give that ref first.
 - They want the paper itself ("bhejo", "send", "share", "photo"): intent send.
 - A greeting or "what can you do": intent help. Say they can forward any \
-important paper to file it, ask about any filed paper, or ask for it back.
+important paper to file it, tell you a fact to keep (like a PAN or doctor's \
+number), ask about any of it, or ask for a paper back.
 - Nothing matches: say so plainly and suggest forwarding the document.
 
 Never invent facts that aren't in the list. Dates are YYYY-MM-DD; write them \
@@ -104,20 +153,37 @@ def _doc_line(doc: IndexedDoc) -> str:
     return " | ".join(parts)
 
 
+def _fact_line(fact: IndexedFact) -> str:
+    return (
+        f"fact {fact.ref}: {fact.topic} | person: {fact.person} | value: {fact.value}"
+        f" | told by {fact.added_by} on {fact.added_on}"
+    )
+
+
 class ClaudeAnswerer:
     def __init__(self, api_key: str, model: str, client: anthropic.Anthropic | None = None) -> None:
         self._client = client or anthropic.Anthropic(api_key=api_key, timeout=60.0)
         self._model = model
 
     def route(
-        self, question: str, asker: str, language: str, docs: list[IndexedDoc], today: dt.date
+        self,
+        question: str,
+        asker: str,
+        language: str,
+        docs: list[IndexedDoc],
+        facts: list[IndexedFact],
+        people: list[str],
+        today: dt.date,
     ) -> Route:
         listing = "\n".join(_doc_line(doc) for doc in docs) or "(no documents filed yet)"
+        fact_listing = "\n".join(_fact_line(fact) for fact in facts) or "(no facts saved yet)"
         text = (
             f"Today: {today.isoformat()}\n"
             f"Asked by: {asker}\n"
+            f"Family members: {', '.join(people)}\n"
             f"Reply in: {LANGUAGE_STYLE.get(language, 'English')}\n\n"
             f"Documents:\n{listing}\n\n"
+            f"Facts:\n{fact_listing}\n\n"
             f"Question:\n{question}"
         )
         try:

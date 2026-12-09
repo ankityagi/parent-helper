@@ -88,11 +88,14 @@ class FakeFamily:
         return f"{tab}!A{first}:G{first + len(rows) - 1}"
 
     def read_rows(self, tab: str) -> list[list[str]]:
-        width = 12 if tab == "Documents" else 7
+        width = {"Documents": 12, "Facts": 6}.get(tab, 7)
         return [[*row, *[""] * width][:width] for row in self.rows.get(tab, [])]
 
     def set_cells(self, a1_range: str, value: str) -> None:
         self.cell_writes.append((a1_range, value))
+
+    def tab_link(self, tab: str) -> str:
+        return f"https://sheet.example/{tab.lower()}"
 
     def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
         self.reads.append(file_id)

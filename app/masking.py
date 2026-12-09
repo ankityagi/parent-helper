@@ -53,3 +53,44 @@ def scrub(text: str, ids: list[str], stray: bool = True) -> str:
         return mask_id(found)
 
     return _LONG_NUMBER.sub(replace, text)
+
+
+# A single word of 6+ letters and digits with 4+ digits in it: a PAN, policy or account number.
+_ID_TOKEN: Final = re.compile(r"\b(?=(?:[A-Za-z\-/]*\d){4})[A-Za-z0-9][A-Za-z0-9\-/]{5,}\b")
+_GROUPED_DIGITS: Final = re.compile(r"\b\d{2,6}(?:[ \-]\d{2,6})+\b")
+_PAN: Final = re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b")
+_AADHAAR: Final = re.compile(r"\b\d{4}[ \-]?\d{4}[ \-]?\d{4}\b")
+_ID_WORDS: Final = re.compile(
+    r"aadha+r|\bpan\b|passport|account|\ba/?c\b|policy (?:no|number)|voter|licen[cs]e|\buan\b"
+    r"|\bpf\b|demat|folio|customer id|card (?:no|number)|\bcif\b|\bssn\b",
+    re.IGNORECASE,
+)
+_SECRET_WORDS: Final = re.compile(
+    r"password|passcode|\bpin\b|\bmpin\b|\botp\b|\bcvv\b|\bupi pin\b", re.IGNORECASE
+)
+
+
+def mask_sensitive_text(text: str) -> str:
+    """'PAN ABCDE1234F' -> 'PAN xxxx234F': every id-like number cut to its last 4."""
+
+    def grouped(match: re.Match[str]) -> str:
+        found = match.group(0)
+        if sum(ch.isdigit() for ch in found) < MIN_FREE_TEXT_DIGITS or _DATE_LIKE.fullmatch(found):
+            return found
+        return mask_id(found)
+
+    def token(match: re.Match[str]) -> str:
+        found = match.group(0)
+        return found if _DATE_LIKE.fullmatch(found) else mask_id(found)
+
+    return _ID_TOKEN.sub(token, _GROUPED_DIGITS.sub(grouped, text))
+
+
+def looks_like_id(topic: str, value: str) -> bool:
+    """Code's own check, on top of the model's flag, for facts that are id numbers."""
+    return bool(_ID_WORDS.search(topic) or _PAN.search(value) or _AADHAAR.search(value))
+
+
+def is_secret(topic: str, value: str) -> bool:
+    """Passwords, PINs, OTPs and CVVs are never saved anywhere."""
+    return bool(_SECRET_WORDS.search(topic) or _SECRET_WORDS.search(value))
