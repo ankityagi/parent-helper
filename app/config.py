@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # Shared secret that protects /connect, so only the admin can link a Drive.
     admin_connect_key: SecretStr = SecretStr("")
 
+    # Signs dashboard sign-in links and cookies. Optional: without it, a key derived
+    # from admin_connect_key is used, so the dashboard works with no new secret.
+    dashboard_secret: SecretStr = SecretStr("")
+
     # Where the family's vault state (refresh token, folder and sheet ids) is kept.
     # "secret-manager" in production; "file" for local runs (survives restarts,
     # gitignored); "memory" for tests.

@@ -146,3 +146,24 @@ SENSITIVE_FACT_LINK: Final[dict[str, str]] = {
 
 def saved(items: list[str], language: str) -> str:
     return _pick(_SAVED, language).format(items="; ".join(items))
+
+
+DASHBOARD_LINK: Final[dict[str, str]] = {
+    "english": (
+        "Here's your link to the family dashboard. It works once, for the next 15 minutes, "
+        "and keeps you signed in on that device for 7 days:\n{link}"
+    ),
+    "hinglish": (
+        "Family dashboard ka link yeh raha. Yeh ek hi baar, agle 15 minute tak chalega, "
+        "aur us phone par 7 din tak login rakhega:\n{link}"
+    ),
+    "hindi": (
+        "फ़ैमिली डैशबोर्ड का लिंक यह रहा। यह एक ही बार, अगले 15 मिनट तक चलेगा, "
+        "और उस फ़ोन पर 7 दिन तक लॉग इन रखेगा:\n{link}"
+    ),
+}
+DASHBOARD_OFF: Final[dict[str, str]] = {
+    "english": "The family dashboard isn't switched on yet.",
+    "hinglish": "Family dashboard abhi chalu nahi hua hai.",
+    "hindi": "फ़ैमिली डैशबोर्ड अभी चालू नहीं हुआ है।",
+}

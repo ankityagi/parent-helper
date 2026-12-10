@@ -52,6 +52,22 @@ This is the alpha, built for one family. See the
   Each such link is written to the Log tab.
 - Passwords, PINs, OTPs and CVVs are never saved.
 
+## Family dashboard
+
+- Send **dashboard** to the bot. It replies with a sign-in link that works once, for
+  15 minutes. Tap "Open the family dashboard" and you stay signed in on that device for
+  7 days. Only numbers in the Members tab get a link, and removing someone from the
+  Members tab signs them out.
+- Five read-only pages, made for the phone: Home (dates in the next 60 days, what was
+  filed recently, reminders that are off), Parents (papers, key facts, medicines,
+  contacts), Documents (search and filter), Dates and Activity (the Log tab).
+- Every page reads the Family Index Sheet when it opens and keeps nothing. Id numbers
+  show only the last 4. "Open in Drive" and "Open in Sheet" go through `/app/open`,
+  which writes a Log row first, so every open shows up in Activity. Sign-ins are logged
+  too.
+- No new secret is needed: links and cookies are signed with a key derived from
+  `ADMIN_CONNECT_KEY`, or with `DASHBOARD_SECRET` if you set one.
+
 Notices and reminders use the templates in [docs/templates.md](docs/templates.md), which
 Meta has to approve first.
 
