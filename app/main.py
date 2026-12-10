@@ -6,11 +6,12 @@ import datetime as dt
 import hmac
 import html
 from dataclasses import dataclass, field
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
-from app import pages, replies
+from app import dashboard, pages, replies
 from app.answer import Answerer, ClaudeAnswerer
 from app.config import Settings, get_settings
 from app.conversation import handle_button, handle_text
@@ -21,8 +22,17 @@ from app.intake import INDIA, file_document
 from app.llm import ClaudeExtractor, Extractor
 from app.log import log_event
 from app.notify import send_due_reminders, tell_family_about_filing
-from app.sheet import find_member
+from app.sheet import Member, find_member
 from app.state import FileStateStore, MemoryStateStore, SecretManagerStateStore, StateStore
+from app.web_auth import (
+    COOKIE,
+    LINK_SECONDS,
+    SESSION_SECONDS,
+    Signer,
+    UsedLinks,
+    is_dashboard_request,
+    signing_key,
+)
 from app.whatsapp import (
     IncomingMessage,
     Messenger,
@@ -42,6 +52,15 @@ class Services:
     answerer: Answerer | None = None
     seen: SeenMessages = field(default_factory=SeenMessages)
     told_strangers: set[str] = field(default_factory=set)
+    used_links: UsedLinks = field(default_factory=UsedLinks)
+
+    @property
+    def signer(self) -> Signer | None:
+        key = signing_key(
+            self.settings.dashboard_secret.get_secret_value(),
+            self.settings.admin_connect_key.get_secret_value(),
+        )
+        return Signer(key) if key else None
 
 
 def build_services(settings: Settings) -> Services:
@@ -140,6 +159,9 @@ def _handle(services: Services, message: IncomingMessage) -> None:
             services.told_strangers.add(message.sender)
             services.messenger.send_text(message.sender, replies.STRANGER)
         return
+    if message.type == "text" and is_dashboard_request(message.text):
+        send_dashboard_link(services, member, message.id)
+        return
     if message.button_id:
         handle_button(services.family, services.messenger, member, message)
         return
@@ -160,6 +182,36 @@ def _handle(services: Services, message: IncomingMessage) -> None:
     )
     if filed is not None:
         tell_family_about_filing(services.messenger, member, members, filed.title, filed.person)
+
+
+def send_dashboard_link(services: Services, member: Member, message_id: str) -> None:
+    signer = services.signer
+    if signer is None:
+        text = replies.in_language(replies.DASHBOARD_OFF, member.language)
+    else:
+        token = signer.make("link", member.number, LINK_SECONDS)
+        base = services.settings.public_base_url.rstrip("/")
+        link = f"{base}/app/login?{urlencode({'t': token})}"
+        text = replies.in_language(replies.DASHBOARD_LINK, member.language).format(link=link)
+    log_event("dashboard_link", wa_message_id=message_id, action="sent" if signer else "off")
+    services.messenger.send_text(member.number, text)
+
+
+# Pages hold family data: never cache them, never send a Referer, never frame them.
+_PRIVATE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'"
+    ),
+}
+
+
+def _html(body: str, status: int = 200) -> HTMLResponse:
+    return HTMLResponse(body, status_code=status, headers=_PRIVATE_HEADERS)
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -257,6 +309,128 @@ def create_app(services: Services | None = None) -> FastAPI:
             f'<p>Next, add everyone to the Members tab of <a href="{index}">the Family Index</a>'
             " (name, WhatsApp number with country code, role, language).</p>"
         )
+
+    # ---- Family dashboard ------------------------------------------------------------
+
+    def current_member(request: Request) -> Member | None:
+        services_ = svc()
+        signer = services_.signer
+        cookie = request.cookies.get(COOKIE, "")
+        if signer is None or not cookie:
+            return None
+        found = signer.read(cookie, "session")
+        if found is None:
+            return None
+        members = services_.family.members()
+        # Removing someone from the Members tab signs them out.
+        return find_member(members, found[0]) if members else None
+
+    def signed_out() -> HTMLResponse:
+        response = _html(dashboard.signed_out_page(), 401)
+        response.delete_cookie(COOKIE, path="/app")
+        return response
+
+    def today() -> dt.date:
+        return dt.datetime.now(INDIA).date()
+
+    @app.get("/app/login", response_class=HTMLResponse)
+    def login_form(t: str = "") -> HTMLResponse:
+        signer = svc().signer
+        found = signer.read(t, "link") if signer else None
+        if found is None or svc().used_links.seen(found[1]):
+            return _html(dashboard.signed_out_page("That link has expired"), 400)
+        return _html(dashboard.login_page(t))
+
+    @app.post("/app/login")
+    async def login(request: Request) -> Response:
+        services_ = svc()
+        form = parse_qs((await request.body()).decode(errors="replace"))
+        token = (form.get("t") or [""])[0]
+        signer = services_.signer
+        found = signer.read(token, "link") if signer else None
+        if signer is None or found is None or not services_.used_links.use(found[1]):
+            return _html(dashboard.signed_out_page("That link has expired"), 400)
+        members = services_.family.members(refresh=True)
+        member = find_member(members, found[0]) if members else None
+        if member is None:
+            return _html(dashboard.signed_out_page("You're not on the family's list"), 403)
+        moment = dt.datetime.now(INDIA).isoformat(timespec="seconds")
+        services_.family.append_rows("Log", [[moment, member.name, "signed in", "dashboard", ""]])
+        log_event("dashboard_sign_in", member_role=member.role)
+        response = RedirectResponse("/app", status_code=303, headers=_PRIVATE_HEADERS)
+        response.set_cookie(
+            COOKIE,
+            signer.make("session", member.number, SESSION_SECONDS),
+            max_age=SESSION_SECONDS,
+            path="/app",
+            secure=services_.settings.public_base_url.startswith("https://"),
+            httponly=True,
+            samesite="lax",
+        )
+        return response
+
+    @app.post("/app/logout")
+    def logout() -> Response:
+        response = RedirectResponse("/app", status_code=303, headers=_PRIVATE_HEADERS)
+        response.delete_cookie(COOKIE, path="/app")
+        return response
+
+    @app.get("/app", response_class=HTMLResponse)
+    def app_home(request: Request) -> HTMLResponse:
+        member = current_member(request)
+        if member is None:
+            return signed_out()
+        index = dashboard.load_index(svc().family, ("Documents", "Dates"))
+        return _html(dashboard.home(index, member, today()))
+
+    @app.get("/app/parents", response_class=HTMLResponse)
+    def app_parents(request: Request, who: str = "") -> HTMLResponse:
+        if current_member(request) is None:
+            return signed_out()
+        family = svc().family
+        index = dashboard.load_index(family, ("Documents", "Facts", "Medicines", "Contacts"))
+        people = dashboard.parents(family.members() or {}, index.docs)
+        return _html(dashboard.parents_page(index, people, who))
+
+    @app.get("/app/documents", response_class=HTMLResponse)
+    def app_documents(request: Request, who: str = "", q: str = "") -> HTMLResponse:
+        if current_member(request) is None:
+            return signed_out()
+        index = dashboard.load_index(svc().family, ("Documents",))
+        return _html(dashboard.documents_page(index, who, q[:100]))
+
+    @app.get("/app/dates", response_class=HTMLResponse)
+    def app_dates(request: Request) -> HTMLResponse:
+        if current_member(request) is None:
+            return signed_out()
+        index = dashboard.load_index(svc().family, ("Dates",))
+        return _html(dashboard.dates_page(index, today()))
+
+    @app.get("/app/activity", response_class=HTMLResponse)
+    def app_activity(request: Request) -> HTMLResponse:
+        if current_member(request) is None:
+            return signed_out()
+        index = dashboard.load_index(svc().family, ("Log",))
+        return _html(dashboard.activity_page(index))
+
+    @app.get("/app/open")
+    def app_open(request: Request, f: str = "", tab: str = "") -> Response:
+        """Write a Log row, then send the browser to the paper in Drive (or the Facts tab)."""
+        member = current_member(request)
+        if member is None:
+            return signed_out()
+        family = svc().family
+        moment = dt.datetime.now(INDIA).isoformat(timespec="seconds")
+        if tab == "Facts":
+            target, title = family.tab_link("Facts"), "Facts tab"
+        else:
+            doc = next((d for d in dashboard.load_docs(family) if f and d.file_id == f), None)
+            if doc is None or not doc.link.strip().startswith("https://"):
+                raise HTTPException(status_code=404)
+            target, title = doc.link.strip(), doc.title
+        family.append_rows("Log", [[moment, member.name, "link", title, ""]])
+        log_event("dashboard_open", action="facts" if tab == "Facts" else "document")
+        return RedirectResponse(target, status_code=303, headers=_PRIVATE_HEADERS)
 
     return app
 
