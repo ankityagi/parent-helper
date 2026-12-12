@@ -552,6 +552,7 @@ _ACTIONS: Final = {
     "link": "opened",
     "read": "asked about",
     "signed in": "signed in to the dashboard",
+    "welcomed": "started using the bot",
 }
 
 
