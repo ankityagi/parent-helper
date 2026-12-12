@@ -82,6 +82,13 @@ This is the alpha, built for one family. See the
 Notices and reminders use the templates in [docs/templates.md](docs/templates.md), which
 Meta has to approve first.
 
+## Public site
+
+`site/index.html` is the capabilities page for prospective families. The `Site` workflow
+publishes it to GitHub Pages (https://ankityagi.github.io/parent-helper/) on every push
+to the default branch that touches `site/`. It lists only features that have shipped,
+so update it when one does.
+
 ## Run it locally
 
 ```sh
