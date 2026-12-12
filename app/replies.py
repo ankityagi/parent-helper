@@ -9,18 +9,80 @@ STRANGER: Final = (
 
 _WELCOME: Final[dict[str, str]] = {
     "english": (
-        "Hi {name}, I'm connected to the Family Vault. "
-        "Send me a photo or PDF of any important paper and I'll file it."
+        "Hi {name}! I'm your family's assistant on WhatsApp. Here's what I can do:\n\n"
+        "📄 *File papers*: send or forward a photo or PDF (insurance, ID, bills, "
+        "prescriptions) and I'll save it in the family's own Google Drive.\n"
+        '❓ *Answer questions*: ask things like "When does Papa\'s LIC mature?" '
+        "and I'll look inside the papers.\n"
+        "📝 *Remember things*: tell me a fact in one line, like \"Mummy's doctor is "
+        'Dr Mehta, 98100 12345". ID numbers show only the last 4 digits here, and I '
+        "never keep passwords, PINs or OTPs.\n"
+        "⏰ *Reminders*: when a paper has a due date, I'll offer to remind you 30, 7 "
+        "and 1 day before.\n"
+        "📱 *Dashboard*: send *dashboard* for a link to see everything on your phone.\n\n"
+        "Everything is shared with the family on the list. Send *help* any time to see "
+        "this again."
     ),
     "hinglish": (
-        "Namaste {name}, main Family Vault se jud gaya hoon. "
-        "Koi bhi zaroori kagaz ki photo ya PDF bhejiye, main file kar dunga."
+        "Namaste {name}! Main aapki family ka WhatsApp assistant hoon. "
+        "Main yeh kar sakta hoon:\n\n"
+        "📄 *Kagaz file karna*: kisi bhi zaroori kagaz (insurance, ID, bill, parchi) ki "
+        "photo ya PDF bhejiye ya forward kijiye, main family ke Google Drive mein rakh "
+        "dunga.\n"
+        '❓ *Sawaal ka jawab*: poochiye, jaise "Papa ki LIC kab mature hogi?", main '
+        "kagaz padh kar bataunga.\n"
+        '📝 *Baatein yaad rakhna*: ek line mein likhiye, jaise "Mummy ke doctor Dr Mehta '
+        'hain, 98100 12345". ID number ke sirf aakhri 4 ank dikhenge, aur main password, '
+        "PIN ya OTP kabhi save nahi karta.\n"
+        "⏰ *Reminder*: kagaz mein koi tareekh ho to main 30, 7 aur 1 din pehle yaad "
+        "dilane ka poochunga.\n"
+        "📱 *Dashboard*: *dashboard* likhiye, phone par sab kuch dekhne ka link mil "
+        "jayega.\n\n"
+        "Sab kuch list wali family ke saath share hota hai. Yeh dobara dekhne ke liye "
+        "kabhi bhi *help* likhiye."
     ),
     "hindi": (
-        "नमस्ते {name}, मैं फ़ैमिली वॉल्ट से जुड़ गया हूँ। "
-        "किसी भी ज़रूरी काग़ज़ की फ़ोटो या PDF भेजिए, मैं फ़ाइल कर दूँगा।"
+        "नमस्ते {name}! मैं आपके परिवार का WhatsApp सहायक हूँ। मैं यह कर सकता हूँ:\n\n"
+        "📄 *काग़ज़ फ़ाइल करना*: किसी भी ज़रूरी काग़ज़ (बीमा, पहचान पत्र, बिल, पर्ची) की "
+        "फ़ोटो या PDF भेजिए या फ़ॉरवर्ड कीजिए, मैं उसे परिवार के Google Drive में रख दूँगा।\n"
+        '❓ *सवालों के जवाब*: पूछिए, जैसे "पापा की LIC कब मैच्योर होगी?", मैं काग़ज़ पढ़कर '
+        "बताऊँगा।\n"
+        '📝 *बातें याद रखना*: एक लाइन में लिखिए, जैसे "मम्मी के डॉक्टर Dr Mehta हैं, '
+        '98100 12345"। पहचान नंबर के सिर्फ़ आख़िरी 4 अंक दिखेंगे, और मैं पासवर्ड, PIN या '
+        "OTP कभी सेव नहीं करता।\n"
+        "⏰ *रिमाइंडर*: काग़ज़ में कोई तारीख़ हो तो मैं 30, 7 और 1 दिन पहले याद दिलाने का "
+        "पूछूँगा।\n"
+        "📱 *डैशबोर्ड*: *dashboard* लिखिए, फ़ोन पर सब कुछ देखने का लिंक मिल जाएगा।\n\n"
+        "सब कुछ सूची वाले परिवार के साथ साझा होता है। इसे दोबारा देखने के लिए कभी भी *help* "
+        "लिखिए।"
     ),
 }
+
+# What a member can send to see the welcome again. Compared after lower-casing and trimming.
+HELP_WORDS: Final = frozenset(
+    {
+        "hi",
+        "hii",
+        "hello",
+        "hey",
+        "hai",
+        "namaste",
+        "namaskar",
+        "help",
+        "menu",
+        "start",
+        "what can you do",
+        "how does this work",
+        "madad",
+        "नमस्ते",
+        "मदद",
+    }
+)
+
+
+def is_help_request(text: str | None) -> bool:
+    cleaned = " ".join((text or "").lower().strip(" .!?/").split())
+    return cleaned in HELP_WORDS or (text or "").strip() == "?"
 
 
 def welcome(name: str, language: str) -> str:

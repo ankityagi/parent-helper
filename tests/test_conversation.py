@@ -7,7 +7,15 @@ from fastapi.testclient import TestClient
 
 from app.answer import IndexedDoc, IndexedFact, NewFact, Route
 from app.main import Services, create_app
-from tests.conftest import PAPA, FakeFamily, FakeMessenger, make_settings, signed, text_payload
+from tests.conftest import (
+    PAPA,
+    FakeFamily,
+    FakeMessenger,
+    already_welcomed,
+    make_settings,
+    signed,
+    text_payload,
+)
 
 LIC_ROW = [
     "2026-12-05",
@@ -89,7 +97,11 @@ def setup(
     family.rows = {"Documents": [LIC_ROW, PAN_ROW], "Dates": [LIC_DATE]}
     answerer = FakeAnswerer(route, file_answer)
     services = Services(
-        settings=make_settings(), messenger=messenger, family=family, answerer=answerer
+        settings=make_settings(),
+        messenger=messenger,
+        family=family,
+        answerer=answerer,
+        welcomed=already_welcomed(family),
     )
     return TestClient(create_app(services)), messenger, family, answerer
 

@@ -52,6 +52,17 @@ This is the alpha, built for one family. See the
   Each such link is written to the Log tab.
 - Passwords, PINs, OTPs and CVVs are never saved.
 
+## Welcome message
+
+- The first time a family member messages the bot, it replies with a short welcome
+  that lists what it can do (file papers, answer questions, remember facts, reminders,
+  the dashboard), in their language. Anything else in that first message, such as a
+  paper, is still handled right after.
+- Sending **hi**, **hello**, **help**, **menu** or **namaste** shows it again.
+- Each first welcome adds a "welcomed" row to the Log tab, so a restart or a new Cloud
+  Run instance doesn't welcome anyone twice. Members who used the bot before this
+  change get it once, on their next message.
+
 ## Family dashboard
 
 - Send **dashboard** to the bot. It replies with a sign-in link that works once, for

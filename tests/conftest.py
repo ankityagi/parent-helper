@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.family import Welcomed
 from app.llm import Extraction
 from app.main import Services, create_app
 from app.sheet import Member
@@ -209,3 +210,8 @@ def document_payload(
         media["caption"] = caption
     msg[msg_type] = media
     return payload
+
+
+def already_welcomed(family: FakeFamily) -> Welcomed:
+    """Everyone on the list has had the welcome, so a test sees only the reply it's about."""
+    return Welcomed(member.name for member in (family.members() or {}).values())
