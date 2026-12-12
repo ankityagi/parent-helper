@@ -16,7 +16,7 @@ from app.answer import Answerer, ClaudeAnswerer
 from app.config import Settings, get_settings
 from app.conversation import handle_button, handle_text
 from app.drive import folder_url, sheet_url
-from app.family import Family, GoogleFamily, SeenMessages, VaultNotConnected
+from app.family import WELCOMED, Family, GoogleFamily, SeenMessages, VaultNotConnected, Welcomed
 from app.google_auth import GoogleOAuth, check_state, make_state
 from app.intake import INDIA, file_document
 from app.llm import ClaudeExtractor, Extractor
@@ -53,6 +53,7 @@ class Services:
     seen: SeenMessages = field(default_factory=SeenMessages)
     told_strangers: set[str] = field(default_factory=set)
     used_links: UsedLinks = field(default_factory=UsedLinks)
+    welcomed: Welcomed = field(default_factory=Welcomed)
 
     @property
     def signer(self) -> Signer | None:
@@ -159,6 +160,9 @@ def _handle(services: Services, message: IncomingMessage) -> None:
             services.told_strangers.add(message.sender)
             services.messenger.send_text(message.sender, replies.STRANGER)
         return
+    first_contact = services.welcomed.claim(services.family, member.name)
+    if welcome_if_needed(services, member, message, first_contact):
+        return
     if message.type == "text" and is_dashboard_request(message.text):
         send_dashboard_link(services, member, message.id)
         return
@@ -167,21 +171,47 @@ def _handle(services: Services, message: IncomingMessage) -> None:
         return
     if message.type == "text":
         if services.answerer is None or not (message.text or "").strip():
-            services.messenger.send_text(
-                message.sender, replies.welcome(member.name, member.language)
-            )
+            if not first_contact:
+                services.messenger.send_text(
+                    message.sender, replies.welcome(member.name, member.language)
+                )
             return
         people = [known.name for known in members.values()]
         handle_text(services.family, services.messenger, services.answerer, member, message, people)
         return
     if services.extractor is None:
-        services.messenger.send_text(message.sender, replies.welcome(member.name, member.language))
+        if not first_contact:
+            services.messenger.send_text(
+                message.sender, replies.welcome(member.name, member.language)
+            )
         return
     filed = file_document(
         services.family, services.messenger, services.extractor, member, members, message
     )
     if filed is not None:
         tell_family_about_filing(services.messenger, member, members, filed.title, filed.person)
+
+
+def welcome_if_needed(
+    services: Services, member: Member, message: IncomingMessage, first_contact: bool
+) -> bool:
+    """Send the welcome on a member's first message, and on "hi" or "help".
+
+    True when the message was only a greeting, so there's nothing else to do with it.
+    On first contact anything else (a paper, a question) is still handled after it.
+    """
+    asked = message.type == "text" and replies.is_help_request(message.text)
+    if not (first_contact or asked):
+        return False
+    services.messenger.send_text(member.number, replies.welcome(member.name, member.language))
+    log_event("welcome_sent", wa_message_id=message.id, action="first" if first_contact else "help")
+    if first_contact:
+        moment = dt.datetime.now(INDIA).isoformat(timespec="seconds")
+        try:
+            services.family.append_rows("Log", [[moment, member.name, WELCOMED, "", message.id]])
+        except Exception as error:  # the welcome went out; a missing row only means a repeat
+            log_event("welcome_log_failed", severity="WARNING", error_type=type(error).__name__)
+    return asked
 
 
 def send_dashboard_link(services: Services, member: Member, message_id: str) -> None:

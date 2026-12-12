@@ -17,6 +17,7 @@ from tests.conftest import (
     FakeExtractor,
     FakeFamily,
     FakeMessenger,
+    already_welcomed,
     document_payload,
     make_settings,
     signed,
@@ -49,7 +50,11 @@ def make_client(
     family = family or FakeFamily(dict(MEMBERS))
     extractor = FakeExtractor(extraction)
     services = Services(
-        settings=make_settings(), messenger=messenger, family=family, extractor=extractor
+        settings=make_settings(),
+        messenger=messenger,
+        family=family,
+        extractor=extractor,
+        welcomed=already_welcomed(family),
     )
     return TestClient(create_app(services)), messenger, family, extractor
 
@@ -178,7 +183,7 @@ def test_text_still_gets_the_welcome() -> None:
     client, messenger, family, _ = make_client()
     post(client, text_payload(ANKIT.number, "hi"))
     assert family.stored == []
-    assert "Send me a photo or PDF" in messenger.sent[0][1]
+    assert "File papers" in messenger.sent[0][1]
 
 
 @pytest.mark.parametrize(

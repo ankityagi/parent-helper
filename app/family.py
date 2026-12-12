@@ -1,8 +1,10 @@
 """The family's side of things: their vault in Drive and who belongs to the family."""
 
+import threading
 import time
 from collections import deque
-from typing import Any, Protocol
+from collections.abc import Iterable
+from typing import Any, Final, Protocol
 
 from app import drive, sheet
 from app.google_auth import GoogleOAuth
@@ -139,3 +141,37 @@ class SeenMessages:
         self._order.append(message_id)
         self._ids.add(message_id)
         return True
+
+
+WELCOMED: Final = "welcomed"
+
+
+def _key(name: str) -> str:
+    return " ".join(name.lower().split())
+
+
+class Welcomed:
+    """Who has had the welcome message, so each member gets it once on first contact.
+
+    The Log tab is the record (one "welcomed" row per member), so a restart or a new
+    Cloud Run instance doesn't welcome anyone twice. It is read once per instance.
+    """
+
+    def __init__(self, names: Iterable[str] | None = None) -> None:
+        self._names: set[str] | None = None if names is None else {_key(name) for name in names}
+        self._lock = threading.Lock()
+
+    def claim(self, family: "Family", name: str) -> bool:
+        """True the first time for this member, after which it is False."""
+        key = _key(name)
+        with self._lock:
+            if self._names is None:
+                self._names = {
+                    _key(row[1])
+                    for row in family.read_rows("Log")
+                    if len(row) > 2 and row[2] == WELCOMED
+                }
+            if key in self._names:
+                return False
+            self._names.add(key)
+            return True
