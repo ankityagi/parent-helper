@@ -28,6 +28,7 @@ FAMILY_FOLDER: Final = "Family"  # where documents go when the person isn't clea
 INDIA: Final = ZoneInfo("Asia/Kolkata")
 REMIND_YES: Final = "remind:yes:"
 REMIND_NO: Final = "remind:no:"
+ADDED: Final = "added"  # the Log tab's action for a filed document
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,11 @@ def _extension(mime: str, filename: str | None) -> str:
 
 def drive_name(today: dt.date, title: str, mime: str, filename: str | None) -> str:
     return f"{today.isoformat()} {_safe_name(title)}{_extension(mime, filename)}"
+
+
+def already_filed(family: Family, message_id: str) -> bool:
+    """True when an earlier try got as far as the Log row."""
+    return any(row[2] == ADDED and row[4] == message_id for row in family.read_rows("Log"))
 
 
 def file_document(
@@ -147,7 +153,7 @@ def file_document(
     )
     family.append_rows(
         "Log",
-        [[moment.isoformat(timespec="seconds"), member.name, "added", title, message.id]],
+        [[moment.isoformat(timespec="seconds"), member.name, ADDED, title, message.id]],
     )
     log_event(
         "document_filed",

@@ -129,7 +129,7 @@ gcloud config set project parent-helper-alpha
 gcloud billing projects describe parent-helper-alpha   # billingEnabled: true
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com secretmanager.googleapis.com \
-  cloudscheduler.googleapis.com drive.googleapis.com sheets.googleapis.com
+  cloudscheduler.googleapis.com cloudtasks.googleapis.com drive.googleapis.com sheets.googleapis.com
 ```
 
 1. OAuth consent screen: **External**, publishing status **Testing**, add your Google
@@ -168,6 +168,19 @@ for role in roles/cloudbuild.builds.builder roles/run.builder; do
 done
 ```
 
+### The file queue
+
+Photos and documents wait in a Cloud Tasks queue until they're filed, so a crash or a
+big batch can't lose them. Two at a time also stays under Google Sheets' limit of
+60 writes a minute. The first million tasks a month are free.
+
+```sh
+gcloud tasks queues create parent-helper-files --location asia-south1 \
+  --max-concurrent-dispatches 2 --max-attempts 5 --min-backoff 10s --max-backoff 300s
+gcloud tasks queues add-iam-policy-binding parent-helper-files --location asia-south1 \
+  --member="serviceAccount:$SA" --role=roles/cloudtasks.enqueuer
+```
+
 ## 4. Deploy
 
 `--no-cpu-throttling` matters: the app answers Meta first and finishes the work
@@ -176,9 +189,14 @@ afterwards, which needs the CPU to stay on after the response.
 ```sh
 gcloud run deploy parent-helper --source . --region asia-south1 \
   --allow-unauthenticated --no-cpu-throttling --min-instances 0 --max-instances 2 \
-  --set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,GOOGLE_CLIENT_ID=...,PUBLIC_BASE_URL=https://...,GCP_PROJECT=parent-helper-alpha,STATE_BACKEND=secret-manager,ECHO_MODE=false" \
+  --memory 1Gi \
+  --set-env-vars "WHATSAPP_PHONE_NUMBER_ID=...,GOOGLE_CLIENT_ID=...,PUBLIC_BASE_URL=https://...,GCP_PROJECT=parent-helper-alpha,STATE_BACKEND=secret-manager,ECHO_MODE=false,FILE_QUEUE=projects/parent-helper-alpha/locations/asia-south1/queues/parent-helper-files" \
   --set-secrets "WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,WHATSAPP_APP_SECRET=whatsapp-app-secret:latest,WHATSAPP_ACCESS_TOKEN=whatsapp-access-token:latest,GOOGLE_CLIENT_SECRET=google-client-secret:latest,ADMIN_CONNECT_KEY=admin-connect-key:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest"
 ```
+
+Without `FILE_QUEUE` the bot still works, but files are handled in memory and a crash
+loses them. To turn the queue on for a service that's already running, deploy with
+`--memory 1Gi --update-env-vars FILE_QUEUE=projects/<project>/locations/asia-south1/queues/parent-helper-files`.
 
 `PUBLIC_BASE_URL` is the service URL that the first deploy prints; set it once with
 `gcloud run services update parent-helper --region asia-south1 --update-env-vars PUBLIC_BASE_URL=https://...`.

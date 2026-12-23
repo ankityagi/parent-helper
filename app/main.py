@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlencode
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from app import dashboard, pages, replies
@@ -18,10 +19,18 @@ from app.conversation import handle_button, handle_text
 from app.drive import folder_url, sheet_url
 from app.family import WELCOMED, Family, GoogleFamily, SeenMessages, VaultNotConnected, Welcomed
 from app.google_auth import GoogleOAuth, check_state, make_state
-from app.intake import INDIA, file_document
+from app.intake import FILEABLE_TYPES, INDIA, already_filed, file_document
 from app.llm import ClaudeExtractor, Extractor
 from app.log import log_event
 from app.notify import send_due_reminders, tell_family_about_filing
+from app.queue import (
+    RETRY_HEADER,
+    SIGNATURE_HEADER,
+    CloudTasksQueue,
+    FileQueue,
+    check_task,
+    is_last_try,
+)
 from app.sheet import Member, find_member
 from app.state import FileStateStore, MemoryStateStore, SecretManagerStateStore, StateStore
 from app.web_auth import (
@@ -54,6 +63,7 @@ class Services:
     told_strangers: set[str] = field(default_factory=set)
     used_links: UsedLinks = field(default_factory=UsedLinks)
     welcomed: Welcomed = field(default_factory=Welcomed)
+    file_queue: FileQueue | None = None
 
     @property
     def signer(self) -> Signer | None:
@@ -85,12 +95,20 @@ def build_services(settings: Settings) -> Services:
     api_key = settings.anthropic_api_key.get_secret_value()
     extractor = ClaudeExtractor(api_key, settings.extraction_model) if api_key else None
     answerer = ClaudeAnswerer(api_key, settings.extraction_model) if api_key else None
+    file_queue = None
+    if settings.file_queue:
+        file_queue = CloudTasksQueue(
+            settings.file_queue,
+            f"{settings.public_base_url.rstrip('/')}/tasks/file",
+            settings.whatsapp_app_secret.get_secret_value(),
+        )
     return Services(
         settings=settings,
         messenger=messenger,
         family=GoogleFamily(oauth, store),
         extractor=extractor,
         answerer=answerer,
+        file_queue=file_queue,
     )
 
 
@@ -116,16 +134,52 @@ def handle_message(services: Services, message: IncomingMessage) -> None:
             wa_message_id=message.id,
             error_type=type(error).__name__,
         )
-        member = find_member(services.family.members() or {}, message.sender)
-        if member is not None:
-            with contextlib.suppress(SendError):
-                services.messenger.send_text(
-                    message.sender, replies.in_language(replies.FAILED, member.language)
-                )
+        _say_sorry(services, message)
 
 
-def _handle(services: Services, message: IncomingMessage) -> None:
-    if not services.seen.first_time(message.id):
+def _say_sorry(services: Services, message: IncomingMessage) -> None:
+    member = find_member(services.family.members() or {}, message.sender)
+    if member is not None:
+        with contextlib.suppress(SendError):
+            services.messenger.send_text(
+                message.sender, replies.in_language(replies.FAILED, member.language)
+            )
+
+
+def goes_to_queue(services: Services, message: IncomingMessage) -> bool:
+    return (
+        services.file_queue is not None
+        and message.type in FILEABLE_TYPES
+        and not message.group_id
+        and not services.settings.echo_mode
+    )
+
+
+def handle_queued_file(services: Services, message: IncomingMessage, last_try: bool) -> bool:
+    """One try at a queued photo or document. False asks the queue to try again later."""
+    try:
+        _handle(services, message, queued=True)
+    except VaultNotConnected:
+        log_event("vault_not_connected", severity="WARNING", wa_message_id=message.id)
+    except Exception as error:
+        log_event(
+            "queued_file_failed",
+            severity="ERROR" if last_try else "WARNING",
+            wa_message_id=message.id,
+            error_type=type(error).__name__,
+            action="gave_up" if last_try else "retry",
+        )
+        if not last_try:
+            return False
+        with contextlib.suppress(Exception):
+            _say_sorry(services, message)
+    return True
+
+
+def _handle(services: Services, message: IncomingMessage, queued: bool = False) -> None:
+    # A queued file comes back under the same id when it is retried; the Log tab says
+    # whether it was already filed.
+    if not queued and not services.seen.first_time(message.id):
         log_event("message_duplicate", wa_message_id=message.id)
         return
     if message.group_id:
@@ -184,6 +238,9 @@ def _handle(services: Services, message: IncomingMessage) -> None:
             services.messenger.send_text(
                 message.sender, replies.welcome(member.name, member.language)
             )
+        return
+    if queued and already_filed(services.family, message.id):
+        log_event("message_duplicate", wa_message_id=message.id)
         return
     filed = file_document(
         services.family, services.messenger, services.extractor, member, members, message
@@ -308,9 +365,33 @@ def create_app(services: Services | None = None) -> FastAPI:
             log_event("webhook_bad_signature", severity="WARNING", http_status=401)
             raise HTTPException(status_code=401)
         messages = parse_messages(await request.json())
+        queued = [message for message in messages if goes_to_queue(services_, message)]
+        if services_.file_queue is not None:
+            try:
+                for message in queued:
+                    await run_in_threadpool(services_.file_queue.add, message)
+            except Exception as error:
+                # Not saved, so don't say "received": Meta sends it again after a 503.
+                log_event("queue_failed", severity="ERROR", error_type=type(error).__name__)
+                raise HTTPException(status_code=503) from error
         for message in messages:
-            background.add_task(handle_message, services_, message)
+            if message not in queued:
+                background.add_task(handle_message, services_, message)
         log_event("webhook_received", count=len(messages))
+        return {"status": "ok"}
+
+    @app.post("/tasks/file")
+    async def file_task(request: Request) -> dict[str, str]:
+        """Called by the Cloud Tasks queue, once per photo or document."""
+        services_ = svc()
+        body = await request.body()
+        secret = services_.settings.whatsapp_app_secret.get_secret_value()
+        if not check_task(secret, body, request.headers.get(SIGNATURE_HEADER)):
+            raise HTTPException(status_code=403)
+        message = IncomingMessage.model_validate_json(body)
+        last_try = is_last_try(request.headers.get(RETRY_HEADER))
+        if not await run_in_threadpool(handle_queued_file, services_, message, last_try):
+            raise HTTPException(status_code=500, detail="Try again")
         return {"status": "ok"}
 
     @app.get("/connect")

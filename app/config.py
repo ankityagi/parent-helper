@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     state_backend: str = "secret-manager"
     state_file: str = ".vault-state.json"
     gcp_project: str = ""
+    # Full name of the Cloud Tasks queue that holds photos and documents until they are
+    # filed: projects/<project>/locations/<region>/queues/<name>. Empty (local runs):
+    # files are handled in memory, and a crash loses them.
+    file_queue: str = ""
     state_secret_id: str = "family-vault-state"  # noqa: S105 - a secret name, not a value
 
     @property
