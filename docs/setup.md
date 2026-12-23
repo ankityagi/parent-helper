@@ -221,13 +221,14 @@ same `services update` so a new revision reads it.
 
 `POST /cron/reminders` sends `doc_reminder` to every member for each date whose reminder
 is on (Status `confirmed` on the Dates tab) and is 30, 7 or 1 days away. It needs the
-header `X-Cron-Key` set to your admin connect key.
+header `X-Cron-Key` set to your admin connect key. The same call first removes extra copies
+of papers that were filed twice.
 
 On your laptop:
 
 ```sh
 curl -X POST http://localhost:8080/cron/reminders -H "X-Cron-Key: $ADMIN_CONNECT_KEY"
-# {"sent": 2}
+# {"sent": 2, "copies_removed": 0}
 ```
 
 On Cloud Run, run it every morning at 9 AM India time:

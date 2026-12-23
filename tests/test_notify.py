@@ -88,7 +88,7 @@ def test_cron_endpoint_needs_the_key() -> None:
     assert client.post("/cron/reminders", headers={"x-cron-key": "nope"}).status_code == 403
     response = client.post("/cron/reminders", headers={"x-cron-key": ADMIN_KEY})
     assert response.status_code == 200
-    assert response.json() == {"sent": 0}
+    assert response.json() == {"sent": 0, "copies_removed": 0}
 
 
 def test_cron_before_drive_is_connected_is_503() -> None:

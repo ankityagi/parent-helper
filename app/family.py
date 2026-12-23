@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from typing import Any, Final, Protocol
 
 from app import drive, sheet
+from app.drive import VaultFile
 from app.google_auth import GoogleOAuth
 from app.sheet import Member
 from app.state import StateStore, VaultState
@@ -28,6 +29,9 @@ class Family(Protocol):
     def set_cells(self, a1_range: str, value: str) -> None: ...
     def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]: ...
     def tab_link(self, tab: str) -> str: ...
+    def vault_files(self) -> list[VaultFile]: ...
+    def trash_file(self, file_id: str) -> None: ...
+    def delete_rows(self, tab: str, rows: list[int]) -> None: ...
 
 
 class GoogleFamily:
@@ -106,11 +110,26 @@ class GoogleFamily:
         sheets_api, sheet_id = self._sheets()
         sheet.set_cells(sheets_api, sheet_id, a1_range, value)
 
-    def tab_link(self, tab: str) -> str:
-        sheets_api, sheet_id = self._sheets()
+    def _tab_id(self, sheets_api: Any, sheet_id: str, tab: str) -> int:
         if tab not in self._tab_ids:
             self._tab_ids[tab] = sheet.ensure_tab(sheets_api, sheet_id, tab)
-        return sheet.tab_url(sheet_id, self._tab_ids[tab])
+        return self._tab_ids[tab]
+
+    def tab_link(self, tab: str) -> str:
+        sheets_api, sheet_id = self._sheets()
+        return sheet.tab_url(sheet_id, self._tab_id(sheets_api, sheet_id, tab))
+
+    def delete_rows(self, tab: str, rows: list[int]) -> None:
+        sheets_api, sheet_id = self._sheets()
+        sheet.delete_rows(sheets_api, sheet_id, self._tab_id(sheets_api, sheet_id, tab), rows)
+
+    def vault_files(self) -> list[VaultFile]:
+        drive_api, _ = self._oauth.services(self._state().refresh_token)
+        return drive.list_files(drive_api)
+
+    def trash_file(self, file_id: str) -> None:
+        drive_api, _ = self._oauth.services(self._state().refresh_token)
+        drive.trash_file(drive_api, file_id)
 
     def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
         state = self._state()

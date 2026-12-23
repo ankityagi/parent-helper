@@ -16,6 +16,7 @@ from app import dashboard, pages, replies
 from app.answer import Answerer, ClaudeAnswerer
 from app.config import Settings, get_settings
 from app.conversation import handle_button, handle_text
+from app.dedupe import remove_copies
 from app.drive import folder_url, sheet_url
 from app.family import WELCOMED, Family, GoogleFamily, SeenMessages, VaultNotConnected, Welcomed
 from app.google_auth import GoogleOAuth, check_state, make_state
@@ -323,9 +324,15 @@ def create_app(services: Services | None = None) -> FastAPI:
         members = services_.family.members(refresh=True)
         if members is None:
             raise HTTPException(status_code=503, detail="Drive is not connected")
-        today = dt.datetime.now(INDIA).date()
-        sent = send_due_reminders(services_.family, services_.messenger, members, today)
-        return {"sent": sent}
+        now = dt.datetime.now(INDIA)
+        try:
+            # Before the reminders, so a paper filed twice doesn't remind twice.
+            removed = remove_copies(services_.family, now)
+        except Exception as error:  # reminders matter more; the next run tries again
+            log_event("remove_copies_failed", severity="ERROR", error_type=type(error).__name__)
+            removed = 0
+        sent = send_due_reminders(services_.family, services_.messenger, members, now.date())
+        return {"sent": sent, "copies_removed": removed}
 
     @app.get("/", response_class=HTMLResponse)
     def home() -> str:

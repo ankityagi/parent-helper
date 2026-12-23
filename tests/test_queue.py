@@ -8,7 +8,7 @@ from google.api_core.exceptions import AlreadyExists
 from app.google_auth import GoogleOAuth
 from app.main import Services, create_app
 from app.queue import MAX_TRIES, RETRY_HEADER, SIGNATURE_HEADER, CloudTasksQueue, sign_task
-from app.whatsapp import IncomingMessage
+from app.whatsapp import IncomingMessage, Media
 from tests.conftest import (
     APP_SECRET,
     PAPA,
@@ -77,7 +77,8 @@ def test_a_burst_of_photos_is_queued_then_all_filed() -> None:
         assert send(client, document_payload(PAPA.number, f"wamid.{n}", "image")) == 200
     assert len(queue.messages) == 56
     assert messenger.downloads == []  # nothing is read until the queue asks
-    for message in queue.messages:
+    for n, message in enumerate(queue.messages):
+        messenger.media = Media(data=f"photo {n}".encode(), mime_type="image/jpeg")
         assert run_task(client, message) == 200
     assert len(family.stored) == 56
     assert len(family.rows["Documents"]) == 56

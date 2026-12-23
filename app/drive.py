@@ -4,10 +4,20 @@ With drive.file the app can only see files and folders it created itself, so it
 never sees the rest of the family's Drive.
 """
 
+import datetime as dt
+from dataclasses import dataclass
 from typing import Any, Final
 
 VAULT_FOLDER_NAME: Final = "Family Vault"
 FOLDER_MIME: Final = "application/vnd.google-apps.folder"
+
+
+@dataclass(frozen=True)
+class VaultFile:
+    file_id: str
+    link: str
+    sha256: str  # empty for Google's own formats, such as the Index Sheet
+    created: dt.datetime
 
 
 def create_folder(drive: Any, name: str, parent_id: str | None = None) -> str:
@@ -64,6 +74,40 @@ def upload_file(drive: Any, folder_id: str, name: str, mime: str, data: bytes) -
         .execute()
     )
     return str(created["id"]), str(created["webViewLink"])
+
+
+def list_files(drive: Any) -> list[VaultFile]:
+    """Every file the bot has filed (drive.file shows us no others), oldest first."""
+    files: list[VaultFile] = []
+    token: str | None = None
+    while True:
+        page = (
+            drive.files()
+            .list(
+                q=f"trashed = false and mimeType != '{FOLDER_MIME}'",
+                fields="nextPageToken,files(id,webViewLink,sha256Checksum,createdTime)",
+                pageSize=1000,
+                pageToken=token,
+            )
+            .execute()
+        )
+        files.extend(
+            VaultFile(
+                file_id=str(item["id"]),
+                link=str(item.get("webViewLink", "")),
+                sha256=str(item.get("sha256Checksum", "")),
+                created=dt.datetime.fromisoformat(item["createdTime"]),
+            )
+            for item in page.get("files", [])
+        )
+        token = page.get("nextPageToken")
+        if not token:
+            return sorted(files, key=lambda file: file.created)
+
+
+def trash_file(drive: Any, file_id: str) -> None:
+    """Move one of our files to the trash. Google deletes it for good after 30 days."""
+    drive.files().update(fileId=file_id, body={"trashed": True}, fields="id").execute()
 
 
 def download_file(drive: Any, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:

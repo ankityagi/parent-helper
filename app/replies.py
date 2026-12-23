@@ -117,6 +117,11 @@ _UNSURE: Final[dict[str, str]] = {
     "hinglish": "Kuch hissa saaf nahi padh paya. Saaf photo ya PDF bhejenge to behtar.",
     "hindi": "कुछ हिस्सा साफ़ नहीं पढ़ पाया। साफ़ फ़ोटो या PDF भेजें तो बेहतर।",
 }
+_ALREADY: Final[dict[str, str]] = {
+    "english": "I already have this one: {title}, {person}. No second copy made.",
+    "hinglish": "Yeh pehle se file hai: {title}, {person}. Doosri copy nahi banayi.",
+    "hindi": "यह पहले से फ़ाइल है: {title}, {person}। दूसरी कॉपी नहीं बनाई।",
+}
 REMIND_OFFER: Final[dict[str, str]] = {
     "english": "Shall I remind you 30, 7 and 1 day before?",
     "hinglish": "Kya main 30, 7 aur 1 din pehle yaad dila doon?",
@@ -172,6 +177,10 @@ def filed(title: str, person: str, dates: list[str], unsure: bool, language: str
     if unsure:
         parts.append(_pick(_UNSURE, language))
     return " ".join(parts)
+
+
+def already_have(title: str, person: str, language: str) -> str:
+    return _pick(_ALREADY, language).format(title=title, person=person)
 
 
 _SAVED: Final[dict[str, str]] = {
