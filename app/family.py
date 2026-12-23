@@ -41,6 +41,8 @@ class GoogleFamily:
         self._person_folders: dict[str, str] = {}
         self._headers_checked = False
         self._tab_ids: dict[str, int] = {}
+        # Files are handled side by side: look up or create shared things one at a time.
+        self._lock = threading.RLock()
 
     def connect_url(self, state: str) -> str:
         return self._oauth.authorization_url(state)
@@ -73,21 +75,23 @@ class GoogleFamily:
         """Upload into the person's subfolder of the Vault. Returns (file id, link)."""
         state = self._state()
         drive_api, _ = self._oauth.services(state.refresh_token)
-        folder_id = self._person_folders.get(person)
-        if folder_id is None:
-            folder_id = drive.find_or_create_folder(drive_api, person, state.folder_id)
-            self._person_folders[person] = folder_id
+        with self._lock:
+            folder_id = self._person_folders.get(person)
+            if folder_id is None:
+                folder_id = drive.find_or_create_folder(drive_api, person, state.folder_id)
+                self._person_folders[person] = folder_id
         return drive.upload_file(drive_api, folder_id, name, mime, data)
 
     def _sheets(self) -> tuple[Any, str]:
         state = self._state()
         _, sheets_api = self._oauth.services(state.refresh_token)
-        if not self._headers_checked:
-            # Sheets made before a column was added get the new header once.
-            sheet.write_headers(sheets_api, state.sheet_id, "Documents")
-            # Sheets made before a tab was added get the tab once.
-            self._tab_ids["Facts"] = sheet.ensure_tab(sheets_api, state.sheet_id, "Facts")
-            self._headers_checked = True
+        with self._lock:
+            if not self._headers_checked:
+                # Sheets made before a column was added get the new header once.
+                sheet.write_headers(sheets_api, state.sheet_id, "Documents")
+                # Sheets made before a tab was added get the tab once.
+                self._tab_ids["Facts"] = sheet.ensure_tab(sheets_api, state.sheet_id, "Facts")
+                self._headers_checked = True
         return sheets_api, state.sheet_id
 
     def append_rows(self, tab: str, rows: list[list[str]]) -> str | None:
@@ -118,12 +122,13 @@ class GoogleFamily:
         state = self._store.load()
         if state is None:
             return None
-        fresh = time.monotonic() - self._members_loaded_at < MEMBERS_CACHE_SECONDS
-        if self._members is None or not fresh or refresh:
-            _, sheets_api = self._oauth.services(state.refresh_token)
-            self._members = sheet.read_members(sheets_api, state.sheet_id)
-            self._members_loaded_at = time.monotonic()
-        return self._members
+        with self._lock:
+            fresh = time.monotonic() - self._members_loaded_at < MEMBERS_CACHE_SECONDS
+            if self._members is None or not fresh or refresh:
+                _, sheets_api = self._oauth.services(state.refresh_token)
+                self._members = sheet.read_members(sheets_api, state.sheet_id)
+                self._members_loaded_at = time.monotonic()
+            return self._members
 
 
 class SeenMessages:

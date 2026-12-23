@@ -15,6 +15,7 @@ dependencies = [
     "google-auth-oauthlib>=1.2",
     "google-cloud-secret-manager>=2.21",
     "anthropic>=1",
+    "google-cloud-tasks>=2.16",
 ]
 
 [dependency-groups]
@@ -41,7 +42,7 @@ strict = true
 packages = ["app"]
 
 [[tool.mypy.overrides]]
-module = ["googleapiclient.*", "google_auth_oauthlib.*", "google.cloud.*", "google.oauth2.*", "google.auth.*", "google.api_core.*"]
+module = ["googleapiclient.*", "google_auth_oauthlib.*", "google.cloud.*", "google.oauth2.*", "google.auth.*", "google.api_core.*", "google.protobuf.*", "google_auth_httplib2.*", "httplib2.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

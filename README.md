@@ -26,6 +26,9 @@ This is the alpha, built for one family. See the
   `Family Vault/<person>/` in your Drive, and adds rows to Documents, Dates and Log,
   plus a short summary of its key facts. Nobody has to confirm anything in the Sheet.
 - Id numbers are masked to their last 4 in code before anything is written.
+- Files wait in a Cloud Tasks queue and are filed two at a time, with retries, so a batch
+  of 50 photos is safe. The queue holds the sender, caption, file name and WhatsApp's
+  media id until then, never the file.
 - The sender gets a receipt in their language, e.g. "Filed: LIC Jeevan Anand, Ramesh."
 
 ## What works from weekend 3 (part 1)
