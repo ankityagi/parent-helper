@@ -29,6 +29,11 @@ This is the alpha, built for one family. See the
 - Files wait in a Cloud Tasks queue and are filed two at a time, with retries, so a batch
   of 50 photos is safe. The queue holds the sender, caption, file name and WhatsApp's
   media id until then, never the file.
+- One copy of each paper: a file whose bytes match one already in the Vault isn't filed
+  again, and the sender is told it's already there. Once a day, before the reminders, any
+  matching copies left in the Vault are cut to one: extra rows leave the Documents tab,
+  extra files go to Drive's trash (restorable for 30 days), and the Log tab says so. Two
+  different photos of the same card are both kept.
 - The sender gets a receipt in their language, e.g. "Filed: LIC Jeevan Anand, Ramesh."
 
 ## What works from weekend 3 (part 1)

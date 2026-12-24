@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.dedupe import checksum
+from app.drive import VaultFile
 from app.family import Welcomed
 from app.llm import Extraction
 from app.main import Services, create_app
@@ -61,6 +63,7 @@ class FakeFamily:
         self.cell_writes: list[tuple[str, str]] = []
         self.reads: list[str] = []
         self.rows = {}
+        self.files: list[VaultFile] = []
 
     def connect_url(self, state: str) -> str:
         return f"https://accounts.example/auth?state={state}"
@@ -78,7 +81,21 @@ class FakeFamily:
 
     def store_file(self, person: str, name: str, mime: str, data: bytes) -> tuple[str, str]:
         self.stored.append((person, name, mime, data))
-        return "file-1", "https://drive.google.com/file/d/file-1/view"
+        file_id = f"file-{len(self.stored)}"
+        link = f"https://drive.google.com/file/d/{file_id}/view"
+        created = dt.datetime(2026, 12, 1, tzinfo=dt.UTC) + dt.timedelta(hours=len(self.stored))
+        self.files.append(VaultFile(file_id, link, checksum(data), created))
+        return file_id, link
+
+    def vault_files(self) -> list[VaultFile]:
+        return list(self.files)
+
+    def trash_file(self, file_id: str) -> None:
+        self.files = [file for file in self.files if file.file_id != file_id]
+
+    def delete_rows(self, tab: str, rows: list[int]) -> None:
+        for number in sorted(rows, reverse=True):
+            del self.rows[tab][number - 2]
 
     def append_rows(self, tab: str, rows: list[list[str]]) -> str | None:
         if not rows:

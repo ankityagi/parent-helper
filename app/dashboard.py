@@ -547,6 +547,8 @@ def dates_page(index: Index, today: dt.date) -> str:
 
 _ACTIONS: Final = {
     "added": "filed",
+    "sent again": "sent a copy we already had:",
+    "removed copy": "removed an extra copy:",
     "saved": "saved a fact:",
     "sent": "got this on WhatsApp:",
     "link": "opened",

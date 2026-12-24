@@ -353,6 +353,27 @@ def set_cells(sheets: Any, sheet_id: str, a1_range: str, value: str) -> None:
     ).execute()
 
 
+def delete_rows(sheets: Any, sheet_id: str, tab_id: int, rows: list[int]) -> None:
+    """Remove whole rows, given their numbers as the Sheet shows them (the header is 1)."""
+    if not rows:
+        return
+    requests = [
+        {
+            "deleteDimension": {
+                "range": {
+                    "sheetId": tab_id,
+                    "dimension": "ROWS",
+                    "startIndex": row - 1,
+                    "endIndex": row,
+                }
+            }
+        }
+        # From the bottom up, so removing one doesn't move the others.
+        for row in sorted(set(rows), reverse=True)
+    ]
+    sheets.spreadsheets().batchUpdate(spreadsheetId=sheet_id, body={"requests": requests}).execute()
+
+
 def _column(number: int) -> str:
     """1 -> A, 12 -> L."""
     name = ""
