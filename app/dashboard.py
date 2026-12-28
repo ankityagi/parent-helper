@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 
 from app.family import Family
 from app.masking import mask_sensitive_text
+from app.reminders import BIRTHDAY, next_date
 from app.sheet import Member
 
 UPCOMING_DAYS: Final = 60
@@ -92,11 +93,11 @@ def load_docs(family: Family) -> list[Doc]:
     return docs
 
 
-def load_dates(family: Family) -> list[Due]:
+def load_dates(family: Family, today: dt.date) -> list[Due]:
     dates: list[Due] = []
     for title, person, kind, due_on, amount, _, status in family.read_rows("Dates"):
         try:
-            when = dt.date.fromisoformat(due_on.strip())
+            when = next_date(kind, dt.date.fromisoformat(due_on.strip()), today)
         except ValueError:
             continue
         state = status.strip().lower()
@@ -131,12 +132,12 @@ def load_facts(family: Family) -> list[Fact]:
     return facts
 
 
-def load_index(family: Family, tabs: tuple[str, ...]) -> Index:
+def load_index(family: Family, tabs: tuple[str, ...], today: dt.date) -> Index:
     index = Index()
     if "Documents" in tabs:
         index.docs = load_docs(family)
     if "Dates" in tabs:
-        index.dates = load_dates(family)
+        index.dates = load_dates(family, today)
     if "Facts" in tabs:
         index.facts = load_facts(family)
     if "Medicines" in tabs:
@@ -214,6 +215,8 @@ def _day_label(iso_day: str) -> str:
 
 
 def _due_label(due: Due) -> str:
+    if due.kind == BIRTHDAY:
+        return f"{first_name(due.person)}'s birthday"
     return " ".join(part for part in (due.title, due.kind) if part.strip())
 
 
@@ -352,7 +355,7 @@ def home(index: Index, member: Member, today: dt.date) -> str:
         for due in index.dates
         if not due.done and 0 <= (due.due_on - today).days <= UPCOMING_DAYS
     ]
-    look = [due for due in soon if not due.reminder_on]
+    look = [due for due in soon if not due.reminder_on and due.kind != BIRTHDAY]
     body = [_header(f"Hello, {first_name(member.name)}", f"{len(index.docs)} papers in the vault")]
     if look:
         items = "".join(
@@ -539,8 +542,9 @@ def dates_page(index: Index, today: dt.date) -> str:
             body.append(f'<h2 class="cap">{_e(label)}</h2>')
         body.append(f'<div style="margin-bottom:8px">{_due_row(due, today)}</div>')
     body.append(
-        '<p class="note">The bot reminds everyone on WhatsApp 30, 7 and 1 day before each date '
-        "whose reminder is on.</p>"
+        '<p class="note">When a reminder is on, the bot tells everyone on WhatsApp: 6 months, '
+        "3 months, 30 days and 7 days before a paper expires, 2 days before a birthday and on "
+        "the day, and 30, 7 and 1 day before anything else.</p>"
     )
     return page("Dates", "".join(body), "dates")
 

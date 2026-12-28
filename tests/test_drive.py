@@ -27,5 +27,9 @@ def test_upload_streams_from_memory() -> None:
     drive.files().create().execute.return_value = {"id": "f1", "webViewLink": "https://x"}
     assert upload_file(drive, "folder", "a.pdf", "application/pdf", b"%PDF") == ("f1", "https://x")
     kwargs = drive.files().create.call_args.kwargs
-    assert kwargs["body"] == {"name": "a.pdf", "parents": ["folder"]}
+    assert kwargs["body"] == {
+        "name": "a.pdf",
+        "parents": ["folder"],
+        "appProperties": {"datesRead": "1"},
+    }
     assert kwargs["media_body"].mimetype() == "application/pdf"

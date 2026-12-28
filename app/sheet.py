@@ -59,13 +59,52 @@ DROPDOWNS: Final[dict[tuple[str, str], list[str]]] = {
     ("Documents", "Sensitive"): YES_NO,
     ("Documents", "Top 5"): YES_NO,
     ("Documents", "Status"): ["pending", "confirmed"],
-    ("Dates", "Kind"): ["maturity", "premium", "renewal", "life certificate", "tax", "other"],
+    ("Dates", "Kind"): [
+        "expiry",
+        "birthday",
+        "maturity",
+        "premium",
+        "renewal",
+        "life certificate",
+        "tax",
+        "other",
+    ],
     ("Dates", "Status"): ["pending", "confirmed", "done"],
     ("Medicines", "Active"): YES_NO,
     ("Members", "Role"): ["admin", "sibling", "parent"],
     ("Members", "Language"): ["english", "hindi", "hinglish"],
     ("Facts", "Sensitive"): YES_NO,
 }
+
+
+def _dropdown_request(tab: str, header: str, tab_id: int) -> dict[str, Any]:
+    column = TABS[tab].index(header)
+    return {
+        "setDataValidation": {
+            "range": {
+                "sheetId": tab_id,
+                "startRowIndex": 1,
+                "endRowIndex": MAX_ROWS,
+                "startColumnIndex": column,
+                "endColumnIndex": column + 1,
+            },
+            "rule": {
+                "condition": {
+                    "type": "ONE_OF_LIST",
+                    "values": [{"userEnteredValue": value} for value in DROPDOWNS[(tab, header)]],
+                },
+                "showCustomUi": True,
+                "strict": True,
+            },
+        }
+    }
+
+
+def write_dropdown(sheets: Any, sheet_id: str, tab: str, header: str, tab_id: int) -> None:
+    """Bring an older Sheet's dropdown up to date (e.g. new kinds of dates)."""
+    sheets.spreadsheets().batchUpdate(
+        spreadsheetId=sheet_id, body={"requests": [_dropdown_request(tab, header, tab_id)]}
+    ).execute()
 
 
 def build_setup_requests(first_sheet_id: int) -> list[dict[str, Any]]:
@@ -140,29 +179,7 @@ def build_setup_requests(first_sheet_id: int) -> list[dict[str, Any]]:
             }
         }
     )
-    for (tab, header), values in DROPDOWNS.items():
-        column = TABS[tab].index(header)
-        requests.append(
-            {
-                "setDataValidation": {
-                    "range": {
-                        "sheetId": sheet_ids[tab],
-                        "startRowIndex": 1,
-                        "endRowIndex": MAX_ROWS,
-                        "startColumnIndex": column,
-                        "endColumnIndex": column + 1,
-                    },
-                    "rule": {
-                        "condition": {
-                            "type": "ONE_OF_LIST",
-                            "values": [{"userEnteredValue": value} for value in values],
-                        },
-                        "showCustomUi": True,
-                        "strict": True,
-                    },
-                }
-            }
-        )
+    requests.extend(_dropdown_request(tab, header, sheet_ids[tab]) for tab, header in DROPDOWNS)
     return requests
 
 

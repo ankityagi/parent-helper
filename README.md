@@ -42,11 +42,27 @@ This is the alpha, built for one family. See the
   Index summaries, and re-reads the file from Drive when the question needs more detail.
 - Ask for a paper back ("Mera LIC bhejo") and it's sent on WhatsApp. ID and bank papers
   are sent as a Drive link only.
-- After filing a paper with dates, the bot offers reminders with Yes/No buttons.
+- After filing a paper with dates, the bot sets reminders itself (see Smart reminders).
 
 - When someone files a paper, the other members get a short notice.
-- A daily job (`POST /cron/reminders`) reminds everyone 30, 7 and 1 days before each
-  date whose reminder is on. See [docs/setup.md](docs/setup.md#6-daily-reminders).
+- A daily job (`POST /cron/reminders`) reminds everyone about each date whose reminder is
+  on. See [docs/setup.md](docs/setup.md#6-daily-reminders).
+
+## Smart reminders
+
+- For every date on a paper, the model says whether it's worth a reminder: does someone
+  have to act, or would the family lose money, cover or a right by missing it? If yes, the
+  reminder is on right away and the receipt has a "Turn off" button. If no, or if the
+  photo was hard to read, the date is noted and the bot asks.
+- When: papers that expire (passport, visa, licence) 180, 90, 30 and 7 days before;
+  birthdays 2 days before and on the day, every year; everything else 30, 7 and 1 day
+  before. The "Remind days" cell on the Dates tab can be changed per date. The rules are
+  in `app/reminders.py`.
+- Birthdays come from the birth date on ID papers. There is one per person, however many
+  ID cards are filed, and the person isn't sent their own.
+- Papers filed before this existed are read once more, a batch after each daily reminder
+  run. `POST /cron/scan` does the same on demand and sends no messages. A private property
+  on the Drive file marks it as read.
 
 ## Facts told in a text
 

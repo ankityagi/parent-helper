@@ -31,6 +31,7 @@ class Family(Protocol):
     def tab_link(self, tab: str) -> str: ...
     def vault_files(self) -> list[VaultFile]: ...
     def trash_file(self, file_id: str) -> None: ...
+    def mark_dates_read(self, file_id: str) -> None: ...
     def delete_rows(self, tab: str, rows: list[int]) -> None: ...
 
 
@@ -95,6 +96,9 @@ class GoogleFamily:
                 sheet.write_headers(sheets_api, state.sheet_id, "Documents")
                 # Sheets made before a tab was added get the tab once.
                 self._tab_ids["Facts"] = sheet.ensure_tab(sheets_api, state.sheet_id, "Facts")
+                dates_id = sheet.ensure_tab(sheets_api, state.sheet_id, "Dates")
+                self._tab_ids["Dates"] = dates_id
+                sheet.write_dropdown(sheets_api, state.sheet_id, "Dates", "Kind", dates_id)
                 self._headers_checked = True
         return sheets_api, state.sheet_id
 
@@ -130,6 +134,10 @@ class GoogleFamily:
     def trash_file(self, file_id: str) -> None:
         drive_api, _ = self._oauth.services(self._state().refresh_token)
         drive.trash_file(drive_api, file_id)
+
+    def mark_dates_read(self, file_id: str) -> None:
+        drive_api, _ = self._oauth.services(self._state().refresh_token)
+        drive.mark_dates_read(drive_api, file_id)
 
     def read_file(self, file_id: str, max_bytes: int) -> tuple[bytes, str, str]:
         state = self._state()

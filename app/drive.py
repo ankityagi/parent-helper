@@ -10,6 +10,8 @@ from typing import Any, Final
 
 VAULT_FOLDER_NAME: Final = "Family Vault"
 FOLDER_MIME: Final = "application/vnd.google-apps.folder"
+# A private note on each file that only this app can see.
+DATES_READ: Final = {"datesRead": "1"}
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,7 @@ class VaultFile:
     link: str
     sha256: str  # empty for Google's own formats, such as the Index Sheet
     created: dt.datetime
+    dates_read: bool = False  # its dates went through the reminder check (see scan.py)
 
 
 def create_folder(drive: Any, name: str, parent_id: str | None = None) -> str:
@@ -67,7 +70,7 @@ def upload_file(drive: Any, folder_id: str, name: str, mime: str, data: bytes) -
     created = (
         drive.files()
         .create(
-            body={"name": name, "parents": [folder_id]},
+            body={"name": name, "parents": [folder_id], "appProperties": DATES_READ},
             media_body=media,
             fields="id,webViewLink",
         )
@@ -85,7 +88,7 @@ def list_files(drive: Any) -> list[VaultFile]:
             drive.files()
             .list(
                 q=f"trashed = false and mimeType != '{FOLDER_MIME}'",
-                fields="nextPageToken,files(id,webViewLink,sha256Checksum,createdTime)",
+                fields="nextPageToken,files(id,webViewLink,sha256Checksum,createdTime,appProperties)",
                 pageSize=1000,
                 pageToken=token,
             )
@@ -97,12 +100,17 @@ def list_files(drive: Any) -> list[VaultFile]:
                 link=str(item.get("webViewLink", "")),
                 sha256=str(item.get("sha256Checksum", "")),
                 created=dt.datetime.fromisoformat(item["createdTime"]),
+                dates_read="datesRead" in item.get("appProperties", {}),
             )
             for item in page.get("files", [])
         )
         token = page.get("nextPageToken")
         if not token:
             return sorted(files, key=lambda file: file.created)
+
+
+def mark_dates_read(drive: Any, file_id: str) -> None:
+    drive.files().update(fileId=file_id, body={"appProperties": DATES_READ}, fields="id").execute()
 
 
 def trash_file(drive: Any, file_id: str) -> None:

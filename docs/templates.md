@@ -19,12 +19,22 @@ Values: filer's first name, document title, whose document. Example: `Ankit`, `C
 
 ## `doc_reminder_v2`
 
-Sent to every member 30, 7 and 1 days before a date whose reminder is on.
+Sent to every member before a date whose reminder is on, on the days in its "Remind days" cell.
 
 - en: > Your {{1}} for {{2}} is due on {{3}}, in {{4}} days. This reminder was turned on when the document was filed.
 - hi: > आपका {{1}} ({{2}}) {{3}} को देय है, {{4}} दिन बाकी। यह रिमाइंडर दस्तावेज़ रखते समय चालू किया गया था।
 
 Values: what is due, whose, date, days left. Example: `car insurance renewal`, `Ankit`, `28 Mar 2027`, `30`.
+
+## `birthday_reminder`
+
+**Not submitted yet.** Until Meta approves it, birthdays go out with `doc_reminder_v2`.
+Sent 2 days before a birthday and on the day, to everyone except the person themselves.
+
+- en: > Family Vault reminder: {{1}}'s birthday is {{2}}. The date comes from a document your family filed.
+- hi: > फ़ैमिली वॉल्ट रिमाइंडर: {{1}} का जन्मदिन {{2}} है। यह तारीख़ आपके परिवार के रखे दस्तावेज़ से ली गई है।
+
+Values: whose, when. Example: `Ramesh`, `in 2 days, on 30 Dec` (hi: `2 दिन बाद, 30 Dec को`).
 
 ## Lessons from review
 

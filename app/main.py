@@ -32,6 +32,7 @@ from app.queue import (
     check_task,
     is_last_try,
 )
+from app.scan import Scanned, scan_filed_papers
 from app.sheet import Member, find_member
 from app.state import FileStateStore, MemoryStateStore, SecretManagerStateStore, StateStore
 from app.web_auth import (
@@ -313,9 +314,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         built: Services = app.state.services
         return built
 
-    @app.post("/cron/reminders")
-    def cron_reminders(request: Request) -> dict[str, int]:
-        """Called once a day by Cloud Scheduler with the admin key in X-Cron-Key."""
+    def cron_members(request: Request) -> dict[str, Member]:
+        """Everyone on the list, for a caller with the admin key in X-Cron-Key."""
         services_ = svc()
         key = services_.settings.admin_connect_key.get_secret_value()
         given = request.headers.get("x-cron-key", "")
@@ -324,6 +324,26 @@ def create_app(services: Services | None = None) -> FastAPI:
         members = services_.family.members(refresh=True)
         if members is None:
             raise HTTPException(status_code=503, detail="Drive is not connected")
+        return members
+
+    def scan(members: dict[str, Member]) -> Scanned:
+        services_ = svc()
+        if services_.extractor is None:
+            return Scanned(read=0, left=0)
+        people = [member.name for member in members.values()]
+        day = dt.datetime.now(INDIA).date()
+        return scan_filed_papers(services_.family, services_.extractor, people, day)
+
+    @app.post("/cron/scan")
+    def cron_scan(request: Request) -> dict[str, int]:
+        """Look for dates in papers filed before reminders were automatic. Sends nothing."""
+        return dataclasses.asdict(scan(cron_members(request)))
+
+    @app.post("/cron/reminders")
+    def cron_reminders(request: Request) -> dict[str, int]:
+        """Called once a day by Cloud Scheduler."""
+        members = cron_members(request)
+        services_ = svc()
         now = dt.datetime.now(INDIA)
         try:
             # Before the reminders, so a paper filed twice doesn't remind twice.
@@ -332,7 +352,12 @@ def create_app(services: Services | None = None) -> FastAPI:
             log_event("remove_copies_failed", severity="ERROR", error_type=type(error).__name__)
             removed = 0
         sent = send_due_reminders(services_.family, services_.messenger, members, now.date())
-        return {"sent": sent, "copies_removed": removed}
+        try:
+            scanned = scan(members).read
+        except Exception as error:  # the reminders are out; the next run tries again
+            log_event("scan_failed", severity="ERROR", error_type=type(error).__name__)
+            scanned = 0
+        return {"sent": sent, "copies_removed": removed, "papers_scanned": scanned}
 
     @app.get("/", response_class=HTMLResponse)
     def home() -> str:
@@ -498,7 +523,7 @@ def create_app(services: Services | None = None) -> FastAPI:
         member = current_member(request)
         if member is None:
             return signed_out()
-        index = dashboard.load_index(svc().family, ("Documents", "Dates"))
+        index = dashboard.load_index(svc().family, ("Documents", "Dates"), today())
         return _html(dashboard.home(index, member, today()))
 
     @app.get("/app/parents", response_class=HTMLResponse)
@@ -506,7 +531,9 @@ def create_app(services: Services | None = None) -> FastAPI:
         if current_member(request) is None:
             return signed_out()
         family = svc().family
-        index = dashboard.load_index(family, ("Documents", "Facts", "Medicines", "Contacts"))
+        index = dashboard.load_index(
+            family, ("Documents", "Facts", "Medicines", "Contacts"), today()
+        )
         people = dashboard.parents(family.members() or {}, index.docs)
         return _html(dashboard.parents_page(index, people, who))
 
@@ -514,21 +541,21 @@ def create_app(services: Services | None = None) -> FastAPI:
     def app_documents(request: Request, who: str = "", q: str = "") -> HTMLResponse:
         if current_member(request) is None:
             return signed_out()
-        index = dashboard.load_index(svc().family, ("Documents",))
+        index = dashboard.load_index(svc().family, ("Documents",), today())
         return _html(dashboard.documents_page(index, who, q[:100]))
 
     @app.get("/app/dates", response_class=HTMLResponse)
     def app_dates(request: Request) -> HTMLResponse:
         if current_member(request) is None:
             return signed_out()
-        index = dashboard.load_index(svc().family, ("Dates",))
+        index = dashboard.load_index(svc().family, ("Dates",), today())
         return _html(dashboard.dates_page(index, today()))
 
     @app.get("/app/activity", response_class=HTMLResponse)
     def app_activity(request: Request) -> HTMLResponse:
         if current_member(request) is None:
             return signed_out()
-        index = dashboard.load_index(svc().family, ("Log",))
+        index = dashboard.load_index(svc().family, ("Log",), today())
         return _html(dashboard.activity_page(index))
 
     @app.get("/app/open")
