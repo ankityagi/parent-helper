@@ -7,6 +7,7 @@ by us. Whatever comes back is treated as untrusted: ids are masked in code
 
 import base64
 import datetime as dt
+import re
 from typing import Any, Final, Literal, Protocol, cast
 
 import anthropic
@@ -25,6 +26,7 @@ Category = Literal["insurance", "bank", "property", "id", "medical", "pension", 
 DateKind = Literal[
     "expiry", "birthday", "maturity", "premium", "renewal", "life certificate", "tax", "other"
 ]
+Country = Literal["india", "usa", "other"]
 Confidence = Literal["high", "medium", "low"]
 
 ImageMime = Literal["image/jpeg", "image/png", "image/gif", "image/webp"]
@@ -42,6 +44,7 @@ class DueDate(BaseModel):
     model_config = ConfigDict(json_schema_extra=all_required)
 
     kind: DateKind
+    printed: str = Field(default="", description="The date exactly as printed, e.g. 01/04/2027")
     due_on: dt.date = Field(
         description="ISO date, YYYY-MM-DD. For a birthday, the date of birth as printed."
     )
@@ -57,7 +60,10 @@ class Extraction(BaseModel):
     model_config = ConfigDict(json_schema_extra=all_required)
 
     person: str = Field(
-        description="Whose document this is: one of the family names given, else 'unknown'"
+        description="A family name given, else the name printed on it, else 'unknown'"
+    )
+    country: Country = Field(
+        default="other", description="Where the document was issued, which decides its date order"
     )
     category: Category
     title: str = Field(description="Short title a family would use, e.g. 'LIC Jeevan Anand policy'")
@@ -91,6 +97,24 @@ def unreadable(filename: str | None) -> Unreadable:
     )
 
 
+_NUMERIC_DATE: Final = re.compile(r"\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\s*")
+
+
+def settle_date_order(extraction: Extraction) -> Extraction:
+    """Work out 01/04/2027 from the issuing country, not from the model's reading of it."""
+    for due in extraction.dates:
+        match = _NUMERIC_DATE.fullmatch(due.printed)
+        if match is None or extraction.country == "other":
+            continue
+        first, second, year = map(int, match.groups())
+        month, day = (first, second) if extraction.country == "usa" else (second, first)
+        try:
+            due.due_on = dt.date(year, month, day)
+        except ValueError:  # printed the other way round after all: keep the model's date
+            continue
+    return extraction
+
+
 class Extractor(Protocol):
     def extract(
         self,
@@ -110,11 +134,16 @@ You get one document and return its index entry.
 
 - person: whose document it is. Pick from the family names you are given, \
 matching Hindi or English spellings and relationship words (Papa, Mummy, Dadi). \
-Use "unknown" if it isn't clear.
+If it is someone else's, give their full name as printed. A father, spouse, \
+nominee or "C/O" name is not whose document it is. Use "unknown" if the \
+holder's name isn't shown.
+- country: where the document was issued.
 - title: what the family would call it, under 60 characters. No id numbers.
 - dates: dates still ahead that the family may need to act on, plus the \
-person's date of birth. Indian documents write dates as DD/MM/YYYY; return \
-them as YYYY-MM-DD. Skip every other date that is already past.
+person's date of birth. Copy each into printed exactly as shown. Indian \
+documents write DD/MM/YYYY, US ones MM/DD/YYYY: 01/04/2027 is 1 April on an \
+Indian paper and 4 January on a US one. Return due_on as YYYY-MM-DD. \
+Skip every other date that is already past.
   - expiry: when an identity or travel paper stops being valid, such as a \
 passport, visa, OCI or residence card, driving licence. These take months to renew.
   - renewal: when a yearly policy, registration, certificate or subscription \
@@ -198,4 +227,4 @@ class ClaudeExtractor:
         if response.stop_reason != "end_turn" or response.parsed_output is None:
             log_event("extraction_incomplete", severity="WARNING", status=response.stop_reason)
             return unreadable(filename)
-        return response.parsed_output
+        return settle_date_order(response.parsed_output)

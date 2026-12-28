@@ -57,11 +57,16 @@ This is the alpha, built for one family. See the
 - When: papers that expire (passport, visa, licence) 180, 90, 30 and 7 days before;
   birthdays 2 days before and on the day, every year; everything else 30, 7 and 1 day
   before. The "Remind days" cell on the Dates tab can be changed per date. The rules are
-  in `app/reminders.py`.
+  in `app/reminders.py`. A date found too late for all of its reminders gets one the next
+  morning and one on the day.
+- 01/04/2027 is 1 April on an Indian paper and 4 January on a US one. The issuing country
+  decides, in code.
 - Birthdays come from the birth date on ID papers. There is one per person, however many
-  ID cards are filed, and the person isn't sent their own.
+  ID cards are filed, and the person isn't sent their own. A paper of someone who isn't a
+  member goes under the name printed on it, not under "Family".
 - Papers filed before this existed are read once more, a batch after each daily reminder
-  run. `POST /cron/scan` does the same on demand and sends no messages. A private property
+  run. That also names the owner of papers under "Family" and corrects
+  swapped dates. `POST /cron/scan` does the same on demand and sends no messages. A private property
   on the Drive file marks it as read.
 
 ## Facts told in a text

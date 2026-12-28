@@ -22,13 +22,23 @@ _DAYS: Final[dict[str, tuple[int, ...]]] = {
 _ALWAYS: Final = frozenset({EXPIRY, BIRTHDAY})
 
 
-def days_for(kind: str) -> tuple[int, ...]:
-    return _DAYS.get(kind, DEFAULT_DAYS)
+def _days(kind: str, days_left: int) -> tuple[int, ...]:
+    days = _DAYS.get(kind, DEFAULT_DAYS)
+    if any(day < days_left for day in days) or kind == BIRTHDAY:
+        return days
+    # Found too late for all of them: remind tomorrow, and on the day.
+    return (*days, *sorted({max(days_left - 1, 0), 0}, reverse=True))
 
 
-def days_cell(kind: str) -> str:
+def days_cell(kind: str, days_left: int) -> str:
     """The Dates tab's "Remind days" cell, e.g. "30,7,1"."""
-    return ",".join(str(day) for day in days_for(kind))
+    return ",".join(str(day) for day in _days(kind, days_left))
+
+
+def days_ahead(kind: str, days_left: int) -> tuple[int, ...]:
+    """The reminders still to come, for the receipt."""
+    days = _days(kind, days_left)
+    return days if kind == BIRTHDAY else tuple(day for day in days if day < days_left) or (0,)
 
 
 def turn_on(due: DueDate, confidence: Confidence) -> bool:

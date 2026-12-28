@@ -21,8 +21,8 @@ from app.log import log_event
 from app.masking import mask_ids, scrub
 from app.reminders import (
     BIRTHDAY,
+    days_ahead,
     days_cell,
-    days_for,
     same_birthday,
     still_ahead,
     turn_on,
@@ -59,12 +59,18 @@ class Filed:
     extraction: Extraction
 
 
-def resolve_person(guess: str, members: dict[str, Member]) -> str:
-    """Map the model's guess to a Members-tab name; otherwise the shared Family folder."""
+def known_people(family: Family, members: dict[str, Member]) -> list[str]:
+    """Members first, then anyone else who already has papers in the Vault."""
+    names = [member.name for member in members.values()]
+    names += [row[1] for row in family.read_rows("Documents") if row[1] != FAMILY_FOLDER]
+    return list(dict.fromkeys(name for name in names if name.strip()))
+
+
+def resolve_person(guess: str, names: list[str]) -> str:
+    """Map the model's guess to a name we know; otherwise the shared Family folder."""
     wanted = guess.strip().casefold()
     if not wanted or wanted == "unknown":
         return FAMILY_FOLDER
-    names = [member.name for member in members.values()]
     for name in names:
         if name.casefold() == wanted:
             return name
@@ -72,7 +78,7 @@ def resolve_person(guess: str, members: dict[str, Member]) -> str:
         first = name.split()[0].casefold() if name.split() else ""
         if first and (first == wanted or first == wanted.split()[0]):
             return name
-    # Not a member (e.g. a grandparent without WhatsApp): keep the model's name, cleaned.
+    # Someone new (e.g. a grandparent without WhatsApp): keep the printed name, cleaned.
     return _safe_name(guess)[:40] or FAMILY_FOLDER
 
 
@@ -99,7 +105,12 @@ def already_filed(family: Family, message_id: str) -> bool:
 
 
 def add_dates(
-    family: Family, title: str, person: str, dates: list[DueDate], confidence: Confidence
+    family: Family,
+    title: str,
+    person: str,
+    dates: list[DueDate],
+    confidence: Confidence,
+    today: dt.date,
 ) -> NotedDates:
     """Add rows to the Dates tab, with the reminder already on where it's worth one."""
     with _DATES_LOCK:
@@ -108,7 +119,7 @@ def add_dates(
         off = [due for due in dates if not turn_on(due, confidence)]
         landed = {
             status: family.append_rows(
-                "Dates", [_date_row(title, person, due, status) for due in group]
+                "Dates", [_date_row(title, person, due, status, today) for due in group]
             )
             for status, group in (("confirmed", on), ("pending", off))
         }
@@ -116,9 +127,10 @@ def add_dates(
     return NotedDates(on, off, status_range("Dates", rows) if rows else None)
 
 
-def _date_row(title: str, person: str, due: DueDate, status: str) -> list[str]:
+def _date_row(title: str, person: str, due: DueDate, status: str, today: dt.date) -> list[str]:
     amount = str(due.amount_rupees) if due.amount_rupees is not None else ""
-    return [title, person, due.kind, due.due_on.isoformat(), amount, days_cell(due.kind), status]
+    days = days_cell(due.kind, (due.due_on - today).days)
+    return [title, person, due.kind, due.due_on.isoformat(), amount, days, status]
 
 
 def _without_known_birthdays(family: Family, person: str, dates: list[DueDate]) -> list[DueDate]:
@@ -205,15 +217,16 @@ def _file(
     language = member.language
     mime = media.mime_type or message.mime_type or "application/octet-stream"
     today = moment.date()
+    people = known_people(family, members)
     extraction = extractor.extract(
         media.data,
         mime,
-        [m.name for m in members.values()],
+        people,
         message.caption,
         message.filename,
         today,
     )
-    person = resolve_person(extraction.person, members)
+    person = resolve_person(extraction.person, people)
     title = scrub(extraction.title, extraction.ids).strip()[:MAX_TITLE] or "Document"
     if copy is not None:
         # An earlier try uploaded it but stopped before the Documents row: use that file.
@@ -226,7 +239,7 @@ def _file(
     # Dates go first: the Documents row is what marks a file as filed, so a retry after a
     # failure here can't take the file for a copy and lose its dates.
     ahead = [due for due in extraction.dates if still_ahead(due, today)]
-    noted = add_dates(family, title, person, ahead, extraction.confidence)
+    noted = add_dates(family, title, person, ahead, extraction.confidence, today)
     family.append_rows(
         "Documents",
         [
@@ -261,7 +274,10 @@ def _file(
     receipt = replies.filed(
         title,
         person,
-        [(due.kind, due.due_on, days_for(due.kind)) for due in noted.on],
+        [
+            (due.kind, due.due_on, days_ahead(due.kind, (due.due_on - today).days))
+            for due in noted.on
+        ],
         [(due.kind, due.due_on) for due in noted.off],
         unsure=extraction.confidence == "low",
         language=language,

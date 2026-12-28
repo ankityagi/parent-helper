@@ -208,7 +208,7 @@ def test_text_still_gets_the_welcome() -> None:
     ],
 )
 def test_resolve_person(guess: str, expected: str) -> None:
-    assert resolve_person(guess, MEMBERS) == expected
+    assert resolve_person(guess, [member.name for member in MEMBERS.values()]) == expected
 
 
 def test_drive_name() -> None:

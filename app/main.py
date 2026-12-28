@@ -330,9 +330,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         services_ = svc()
         if services_.extractor is None:
             return Scanned(read=0, left=0)
-        people = [member.name for member in members.values()]
         day = dt.datetime.now(INDIA).date()
-        return scan_filed_papers(services_.family, services_.extractor, people, day)
+        return scan_filed_papers(services_.family, services_.extractor, members, day)
 
     @app.post("/cron/scan")
     def cron_scan(request: Request) -> dict[str, int]:

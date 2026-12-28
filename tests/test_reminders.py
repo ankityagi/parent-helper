@@ -7,11 +7,11 @@ import pytest
 
 from app import replies
 from app.dashboard import home, load_index
-from app.llm import DateKind, DueDate, Extraction, unreadable
+from app.llm import DateKind, DueDate, Extraction, settle_date_order, unreadable
 from app.notify import send_due_reminders
-from app.reminders import next_date, same_birthday
+from app.reminders import days_ahead, days_cell, next_date, same_birthday
 from app.scan import scan_filed_papers
-from app.whatsapp import SendError
+from app.whatsapp import Media, SendError
 from tests.conftest import PAPA, FakeExtractor, FakeFamily, FakeMessenger, document_payload
 from tests.test_intake import ANKIT, LIC, MEMBERS, make_client, post
 
@@ -193,20 +193,20 @@ PASSPORT = paper(due("expiry", dt.date(2029, 2, 24)), due("birthday", BORN), tit
 
 def test_scan_adds_dates_under_the_filed_title_and_reads_each_paper_once() -> None:
     family, extractor = old_vault(), FakeExtractor(PASSPORT)
-    first = scan_filed_papers(family, extractor, [PAPA.name], TODAY)
+    first = scan_filed_papers(family, extractor, MEMBERS, TODAY)
     assert (first.read, first.left) == (1, 0)
     assert [(row[0], row[2], row[6]) for row in family.rows["Dates"]] == [
         ("Passport", "expiry", "confirmed"),
         ("Passport", "birthday", "confirmed"),
     ]
-    assert scan_filed_papers(family, extractor, [PAPA.name], TODAY).read == 0
+    assert scan_filed_papers(family, extractor, MEMBERS, TODAY).read == 0
     assert len(extractor.calls) == 1
 
 
 def test_scan_updates_a_date_it_already_has() -> None:
     known = ["Passport", PAPA.name, "renewal", "2029-02-24", "", "30,7,1", "pending"]
     family = old_vault(known, birthday_row())
-    scan_filed_papers(family, FakeExtractor(PASSPORT), [], TODAY)
+    scan_filed_papers(family, FakeExtractor(PASSPORT), MEMBERS, TODAY)
     assert len(family.rows["Dates"]) == 2
     assert family.cell_writes == [
         ("Dates!C2:C2", "expiry"),
@@ -219,13 +219,13 @@ def test_scan_respects_done_and_days_chosen_in_the_sheet() -> None:
     done = ["Passport", PAPA.name, "expiry", "2029-02-24", "", "30,7,1", "done"]
     custom = ["Passport", PAPA.name, "expiry", "2029-02-24", "", "45", "confirmed"]
     family = old_vault(done, custom, birthday_row())
-    scan_filed_papers(family, FakeExtractor(PASSPORT), [], TODAY)
+    scan_filed_papers(family, FakeExtractor(PASSPORT), MEMBERS, TODAY)
     assert family.cell_writes == []
 
 
 def test_scan_tries_again_later_when_the_model_gives_no_answer() -> None:
     family = old_vault(papers=2)
-    result = scan_filed_papers(family, FakeExtractor(unreadable("x")), [], TODAY)
+    result = scan_filed_papers(family, FakeExtractor(unreadable("x")), MEMBERS, TODAY)
     assert (result.read, result.left) == (0, 2)
     assert not any(file.dates_read for file in family.files)
 
@@ -236,3 +236,101 @@ def test_extraction_schema_makes_the_model_judge_every_date() -> None:
     schema = transform_schema(Extraction)
     assert "dates" in schema["required"]
     assert "worth_reminding" in schema["$defs"]["DueDate"]["required"]
+
+
+# ---- what the first dry run on real papers found ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("country", "printed", "expected"),
+    [
+        ("usa", "01/04/2027", dt.date(2027, 1, 4)),
+        ("india", "01/04/2027", dt.date(2027, 4, 1)),
+        ("india", "04/23/2027", dt.date(2030, 1, 1)),  # can't be day first: keep the model's
+        ("other", "01/04/2027", dt.date(2030, 1, 1)),
+        ("usa", "24 Feb 2029", dt.date(2030, 1, 1)),
+    ],
+)
+def test_the_country_decides_the_date_order(country: str, printed: str, expected: dt.date) -> None:
+    date = due("expiry", dt.date(2030, 1, 1)).model_copy(update={"printed": printed})
+    result = settle_date_order(paper(date).model_copy(update={"country": country}))
+    assert result.dates[0].due_on == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "left", "cell", "ahead"),
+    [
+        ("expiry", 400, "180,90,30,7", (180, 90, 30, 7)),
+        ("expiry", 20, "180,90,30,7", (7,)),
+        ("expiry", 7, "180,90,30,7,6,0", (6, 0)),
+        ("premium", 1, "30,7,1,0", (0,)),
+        ("expiry", 0, "180,90,30,7,0", (0,)),
+        ("birthday", -9000, "2,0", (2, 0)),
+    ],
+)
+def test_a_late_find_is_still_reminded(
+    kind: str, left: int, cell: str, ahead: tuple[int, ...]
+) -> None:
+    assert days_cell(kind, left) == cell
+    assert days_ahead(kind, left) == ahead
+
+
+def test_a_paper_expiring_next_week_reminds_tomorrow_and_on_the_day() -> None:
+    family, messenger = FakeFamily(dict(MEMBERS)), FakeMessenger()
+    days = days_cell("expiry", 7)
+    on = TODAY + dt.timedelta(days=7)
+    family.rows["Dates"] = [["Licence", "Esha", "expiry", on.isoformat(), "", days, "confirmed"]]
+    sent = [
+        send_due_reminders(family, messenger, MEMBERS, TODAY + dt.timedelta(days=n))
+        for n in range(1, 9)
+    ]
+    assert sent == [2, 0, 0, 0, 0, 0, 2, 0]
+
+
+def test_papers_of_someone_not_on_the_list_share_one_name() -> None:
+    client, messenger, family, extractor = make_client(
+        paper(due("birthday", BORN), person="Asha K")
+    )
+    post(client, document_payload(ANKIT.number, "wamid.1"))
+    messenger.media = Media(data=b"another card", mime_type="image/jpeg")
+    extractor.result = paper(due("birthday", BORN), person="Asha K Tyagi")
+    post(client, document_payload(ANKIT.number, "wamid.2"))
+    assert [row[1] for row in family.rows["Documents"]] == ["Asha K", "Asha K"]
+    assert "Asha K" in extractor.calls[1]["people"]
+    assert len(family.rows["Dates"]) == 1
+
+
+class WritesCells(FakeFamily):
+    def set_cells(self, a1_range: str, value: str) -> None:
+        super().set_cells(a1_range, value)
+        tab, _, cells = a1_range.partition("!")
+        first = cells.partition(":")[0]
+        self.rows[tab][int(first[1:]) - 2][ord(first[0]) - ord("A")] = value
+
+
+def test_scan_names_the_owner_and_corrects_a_swapped_date() -> None:
+    row = ["Passport", "Family", "renewal", "2027-04-01", "", "30,7,1", "pending"]
+    family = WritesCells(dict(MEMBERS))
+    old = old_vault(row)
+    family.files, family.rows = old.files, old.rows
+    family.rows["Documents"][0][1] = "Family"
+    licence = paper(due("expiry", dt.date(2027, 1, 4)), due("birthday", BORN), person="Asha K")
+    scan_filed_papers(family, FakeExtractor(licence), MEMBERS, TODAY)
+    assert family.rows["Documents"][0][1] == "Asha K"
+    assert family.rows["Dates"] == [
+        ["Passport", "Asha K", "expiry", "2027-01-04", "", "180,90,30,7,6,0", "confirmed"],
+        ["Passport", "Asha K", "birthday", "1955-12-30", "", "2,0", "confirmed"],
+    ]
+
+
+def test_scan_keeps_both_dates_when_the_paper_has_both() -> None:
+    row = ["Passport", PAPA.name, "premium", "2027-04-01", "", "30,7,1", "confirmed"]
+    family = old_vault(row, birthday_row())
+    both = paper(due("premium", dt.date(2027, 1, 4)), due("premium", dt.date(2027, 4, 1)))
+    scan_filed_papers(family, FakeExtractor(both), MEMBERS, TODAY)
+    assert family.cell_writes == []
+    assert sorted(cells[3] for cells in family.rows["Dates"]) == [
+        "1955-12-30",
+        "2027-01-04",
+        "2027-04-01",
+    ]
