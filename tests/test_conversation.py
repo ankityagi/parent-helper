@@ -180,10 +180,10 @@ def test_yes_button_turns_reminders_on() -> None:
     assert answerer.questions == []
 
 
-def test_no_button_changes_nothing() -> None:
+def test_no_button_turns_reminders_off() -> None:
     client, messenger, family, _ = setup(Route(intent="other", needs_file=False, reply=""))
     post(client, button_payload("remind:no:Dates!G5:G6"))
-    assert family.cell_writes == []
+    assert family.cell_writes == [("Dates!G5:G6", "pending")]
     assert "reminder nahi" in messenger.sent[0][1]
 
 

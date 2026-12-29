@@ -31,8 +31,18 @@ LIC = Extraction(
     category="insurance",
     title="LIC Jeevan Anand 123456789",
     dates=[
-        DueDate(kind="maturity", due_on=dt.date(2031, 3, 28), amount_rupees=500000),
-        DueDate(kind="premium", due_on=dt.date(2020, 1, 1), amount_rupees=12000),
+        DueDate(
+            kind="maturity",
+            due_on=dt.date(2031, 3, 28),
+            worth_reminding=True,
+            amount_rupees=500000,
+        ),
+        DueDate(
+            kind="premium",
+            due_on=dt.date(2020, 1, 1),
+            worth_reminding=True,
+            amount_rupees=12000,
+        ),
     ],
     ids=["123456789"],
     sensitive=False,
@@ -84,18 +94,17 @@ def test_document_is_filed_with_masked_ids_and_a_receipt() -> None:
 
     # Only the future date becomes a reminder row.
     [due] = family.rows["Dates"]
-    assert due[2:7] == ["maturity", "2031-03-28", "500000", "30,7,1", "pending"]
+    assert due[2:7] == ["maturity", "2031-03-28", "500000", "30,7,1", "confirmed"]
     [log] = family.rows["Log"]
     assert log[1:] == ["Ankit Tyagi", "added", "LIC Jeevan Anand xxxx6789", "wamid.doc"]
 
-    # Dates found: the receipt comes with reminder buttons.
+    # Worth a reminder: it is already on, and one tap turns it off.
     assert messenger.sent == []
     [(to, receipt, buttons)] = messenger.buttons
     assert to == ANKIT.number
     assert receipt.startswith("Filed: LIC Jeevan Anand xxxx6789, Ramesh Tyagi.")
-    assert "maturity 28 Mar 2031" in receipt
-    assert "remind you 30, 7 and 1 day before?" in receipt
-    assert [bid for bid, _ in buttons] == ["remind:yes:Dates!G2:G2", "remind:no:Dates!G2:G2"]
+    assert "maturity 28 Mar 2031 (30 days, 7 days and 1 day before)" in receipt
+    assert buttons == [("remind:no:Dates!G2:G2", "Turn off")]
     assert extractor.calls[0]["caption"] == "Papa ki LIC"
     assert extractor.calls[0]["filename"] == "scan_0042.pdf"
 
@@ -104,7 +113,7 @@ def test_receipt_is_in_the_senders_language() -> None:
     client, messenger, _, _ = make_client()
     post(client, document_payload(PAPA.number))
     assert messenger.buttons[0][1].startswith("File ho gaya:")
-    assert messenger.buttons[0][2][0][1] == "Haan"
+    assert messenger.buttons[0][2][0][1] == "Reminder band karo"
 
 
 def test_low_confidence_asks_for_a_clearer_copy() -> None:
@@ -199,7 +208,7 @@ def test_text_still_gets_the_welcome() -> None:
     ],
 )
 def test_resolve_person(guess: str, expected: str) -> None:
-    assert resolve_person(guess, MEMBERS) == expected
+    assert resolve_person(guess, [member.name for member in MEMBERS.values()]) == expected
 
 
 def test_drive_name() -> None:

@@ -1,3 +1,4 @@
+import dataclasses
 import datetime as dt
 import hashlib
 import hmac
@@ -84,7 +85,7 @@ class FakeFamily:
         file_id = f"file-{len(self.stored)}"
         link = f"https://drive.google.com/file/d/{file_id}/view"
         created = dt.datetime(2026, 12, 1, tzinfo=dt.UTC) + dt.timedelta(hours=len(self.stored))
-        self.files.append(VaultFile(file_id, link, checksum(data), created))
+        self.files.append(VaultFile(file_id, link, checksum(data), created, dates_read=True))
         return file_id, link
 
     def vault_files(self) -> list[VaultFile]:
@@ -92,6 +93,12 @@ class FakeFamily:
 
     def trash_file(self, file_id: str) -> None:
         self.files = [file for file in self.files if file.file_id != file_id]
+
+    def mark_dates_read(self, file_id: str) -> None:
+        self.files = [
+            dataclasses.replace(file, dates_read=True) if file.file_id == file_id else file
+            for file in self.files
+        ]
 
     def delete_rows(self, tab: str, rows: list[int]) -> None:
         for number in sorted(rows, reverse=True):

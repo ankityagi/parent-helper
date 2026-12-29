@@ -169,6 +169,7 @@ def test_daily_job_cleans_up_and_still_reminds_when_drive_is_down() -> None:
     assert client.post("/cron/reminders", headers=headers).json() == {
         "sent": 0,
         "copies_removed": 1,
+        "papers_scanned": 0,
     }
     client, *_ = make_client(family=DriveFails(dict(MEMBERS)))
     response = client.post("/cron/reminders", headers=headers)

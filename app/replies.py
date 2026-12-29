@@ -1,5 +1,6 @@
 """What the bot says, in each family member's language."""
 
+import datetime as dt
 from typing import Final
 
 STRANGER: Final = (
@@ -17,8 +18,8 @@ _WELCOME: Final[dict[str, str]] = {
         "📝 *Remember things*: tell me a fact in one line, like \"Mummy's doctor is "
         'Dr Mehta, 98100 12345". ID numbers show only the last 4 digits here, and I '
         "never keep passwords, PINs or OTPs.\n"
-        "⏰ *Reminders*: when a paper has a due date, I'll offer to remind you 30, 7 "
-        "and 1 day before.\n"
+        "⏰ *Reminders*: I spot dates that matter, like a passport expiring, a premium or a "
+        "birthday, and remind everyone in good time.\n"
         "📱 *Dashboard*: send *dashboard* for a link to see everything on your phone.\n\n"
         "Everything is shared with the family on the list. Send *help* any time to see "
         "this again."
@@ -34,8 +35,8 @@ _WELCOME: Final[dict[str, str]] = {
         '📝 *Baatein yaad rakhna*: ek line mein likhiye, jaise "Mummy ke doctor Dr Mehta '
         'hain, 98100 12345". ID number ke sirf aakhri 4 ank dikhenge, aur main password, '
         "PIN ya OTP kabhi save nahi karta.\n"
-        "⏰ *Reminder*: kagaz mein koi tareekh ho to main 30, 7 aur 1 din pehle yaad "
-        "dilane ka poochunga.\n"
+        "⏰ *Reminder*: kagaz mein zaroori tareekh ho, jaise passport expiry, premium ya "
+        "birthday, to main sabko time par yaad dilaunga.\n"
         "📱 *Dashboard*: *dashboard* likhiye, phone par sab kuch dekhne ka link mil "
         "jayega.\n\n"
         "Sab kuch list wali family ke saath share hota hai. Yeh dobara dekhne ke liye "
@@ -50,8 +51,8 @@ _WELCOME: Final[dict[str, str]] = {
         '📝 *बातें याद रखना*: एक लाइन में लिखिए, जैसे "मम्मी के डॉक्टर Dr Mehta हैं, '
         '98100 12345"। पहचान नंबर के सिर्फ़ आख़िरी 4 अंक दिखेंगे, और मैं पासवर्ड, PIN या '
         "OTP कभी सेव नहीं करता।\n"
-        "⏰ *रिमाइंडर*: काग़ज़ में कोई तारीख़ हो तो मैं 30, 7 और 1 दिन पहले याद दिलाने का "
-        "पूछूँगा।\n"
+        "⏰ *रिमाइंडर*: काग़ज़ में ज़रूरी तारीख़ हो, जैसे पासपोर्ट की एक्सपायरी, प्रीमियम या "
+        "जन्मदिन, तो मैं सबको समय पर याद दिलाऊँगा।\n"
         "📱 *डैशबोर्ड*: *dashboard* लिखिए, फ़ोन पर सब कुछ देखने का लिंक मिल जाएगा।\n\n"
         "सब कुछ सूची वाले परिवार के साथ साझा होता है। इसे दोबारा देखने के लिए कभी भी *help* "
         "लिखिए।"
@@ -123,16 +124,21 @@ _ALREADY: Final[dict[str, str]] = {
     "hindi": "यह पहले से फ़ाइल है: {title}, {person}। दूसरी कॉपी नहीं बनाई।",
 }
 REMIND_OFFER: Final[dict[str, str]] = {
-    "english": "Shall I remind you 30, 7 and 1 day before?",
-    "hinglish": "Kya main 30, 7 aur 1 din pehle yaad dila doon?",
-    "hindi": "क्या मैं 30, 7 और 1 दिन पहले याद दिला दूँ?",
+    "english": "Shall I remind everyone before then?",
+    "hinglish": "Kya main pehle se sabko yaad dila doon?",
+    "hindi": "क्या मैं पहले से सबको याद दिला दूँ?",
 }
 YES: Final[dict[str, str]] = {"english": "Yes, remind me", "hinglish": "Haan", "hindi": "हाँ"}
 NO: Final[dict[str, str]] = {"english": "No thanks", "hinglish": "Nahi", "hindi": "नहीं"}
+TURN_OFF: Final[dict[str, str]] = {
+    "english": "Turn off",
+    "hinglish": "Reminder band karo",
+    "hindi": "रिमाइंडर बंद करें",
+}
 REMINDERS_ON: Final[dict[str, str]] = {
-    "english": "Done. I'll remind you 30, 7 and 1 day before.",
-    "hinglish": "Theek hai, main 30, 7 aur 1 din pehle yaad dila dunga.",
-    "hindi": "ठीक है, मैं 30, 7 और 1 दिन पहले याद दिला दूँगा।",
+    "english": "Done. I'll remind everyone before then.",
+    "hinglish": "Theek hai, main sabko pehle se yaad dila dunga.",
+    "hindi": "ठीक है, मैं सबको पहले से याद दिला दूँगा।",
 }
 REMINDERS_OFF: Final[dict[str, str]] = {
     "english": "Okay, no reminders for this one.",
@@ -170,13 +176,83 @@ def in_language(templates: dict[str, str], language: str) -> str:
     return _pick(templates, language)
 
 
-def filed(title: str, person: str, dates: list[str], unsure: bool, language: str) -> str:
+_REMINDING: Final[dict[str, str]] = {
+    "english": "I'll remind everyone:",
+    "hinglish": "Main sabko yaad dilaunga:",
+    "hindi": "मैं सबको याद दिलाऊँगा:",
+}
+_KINDS: Final[dict[str, dict[str, str]]] = {
+    "hindi": {
+        "expiry": "एक्सपायरी",
+        "birthday": "जन्मदिन",
+        "maturity": "मैच्योरिटी",
+        "premium": "प्रीमियम",
+        "renewal": "रिन्यूअल",
+        "life certificate": "जीवन प्रमाण पत्र",
+        "tax": "टैक्स",
+        "other": "तारीख़",
+    },
+}
+MAX_LINES: Final = 6  # dates spelled out in one receipt; WhatsApp caps its length
+
+
+def _span(days: int, language: str) -> str:
+    months = days // 30 if days >= 60 and days % 30 == 0 else 0
+    if language == "hindi":
+        return f"{months} महीने" if months else f"{days} दिन"
+    if language == "hinglish":
+        return f"{months} mahine" if months else f"{days} din"
+    if months:
+        return f"{months} months"
+    return "1 day" if days == 1 else f"{days} days"
+
+
+def when_reminded(days: tuple[int, ...], language: str) -> str:
+    """(180, 30) -> "6 months and 30 days before"; 0 is the day itself."""
+    joiner, before, same_day = {
+        "hindi": ("और", "पहले", "उसी दिन"),
+        "hinglish": ("aur", "pehle", "usi din"),
+    }.get(language, ("and", "before", "on the day"))
+    spans = [_span(day, language) for day in days if day > 0]
+    parts = []
+    if spans:
+        listed = f" {joiner} ".join(part for part in (", ".join(spans[:-1]), spans[-1]) if part)
+        parts.append(f"{listed} {before}")
+    if 0 in days:
+        parts.append(same_day)
+    return f" {joiner} ".join(parts)
+
+
+def _date_text(kind: str, on: dt.date, language: str) -> str:
+    # No birth year in the chat.
+    day = on.strftime("%d %b" if kind == "birthday" else "%d %b %Y")
+    return f"{_KINDS.get(language, {}).get(kind, kind)} {day}"
+
+
+def filed(
+    title: str,
+    person: str,
+    reminding: list[tuple[str, dt.date, tuple[int, ...]]],
+    noted: list[tuple[str, dt.date]],
+    unsure: bool,
+    language: str,
+) -> str:
     parts = [_pick(_FILED, language).format(title=title, person=person)]
-    if dates:
-        parts.append(_pick(_DATES, language).format(dates=", ".join(dates)))
+    if noted:
+        dates = ", ".join(_date_text(kind, on, language) for kind, on in noted[:MAX_LINES])
+        parts.append(_pick(_DATES, language).format(dates=dates))
     if unsure:
         parts.append(_pick(_UNSURE, language))
-    return " ".join(parts)
+    text = " ".join(parts)
+    if not reminding:
+        return text
+    lines = [
+        f"• {_date_text(kind, on, language)} ({when_reminded(days, language)})"
+        for kind, on, days in reminding[:MAX_LINES]
+    ]
+    if len(reminding) > MAX_LINES:
+        lines.append(f"• +{len(reminding) - MAX_LINES}")
+    return "\n".join([f"{text}\n", f"⏰ {_pick(_REMINDING, language)}", *lines])
 
 
 def already_have(title: str, person: str, language: str) -> str:

@@ -78,8 +78,7 @@ def handle_button(
             cells = button.removeprefix(prefix)
             if not _STATUS_RANGE.fullmatch(cells):
                 break
-            if turn_on:
-                family.set_cells(cells, "confirmed")
+            family.set_cells(cells, "confirmed" if turn_on else "pending")
             log_event("reminder_choice", wa_message_id=message.id, action=str(turn_on).lower())
             reply = replies.REMINDERS_ON if turn_on else replies.REMINDERS_OFF
             messenger.send_text(member.number, replies.in_language(reply, member.language))

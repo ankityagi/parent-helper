@@ -220,7 +220,7 @@ same `services update` so a new revision reads it.
 ## 6. Daily reminders
 
 `POST /cron/reminders` sends `doc_reminder` to every member for each date whose reminder
-is on (Status `confirmed` on the Dates tab) and is 30, 7 or 1 days away. It needs the
+is on (Status `confirmed` on the Dates tab) and whose "Remind days" match today. It needs the
 header `X-Cron-Key` set to your admin connect key. The same call first removes extra copies
 of papers that were filed twice.
 
@@ -228,7 +228,16 @@ On your laptop:
 
 ```sh
 curl -X POST http://localhost:8080/cron/reminders -H "X-Cron-Key: $ADMIN_CONNECT_KEY"
-# {"sent": 2, "copies_removed": 0}
+# {"sent": 2, "copies_removed": 0, "papers_scanned": 0}
+```
+
+After the reminders, it also reads papers filed before the bot looked for expiry dates and
+birthdays, for up to 90 seconds a run. To get through them at once, repeat this until
+`left` is 0 (it sends no messages):
+
+```sh
+curl -X POST https://<url>/cron/scan -H "X-Cron-Key: $ADMIN_CONNECT_KEY"
+# {"read": 14, "left": 9}
 ```
 
 On Cloud Run, run it every morning at 9 AM India time:
