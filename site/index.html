@@ -97,18 +97,16 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
 <ul class="facts">
 <li><b>No app to install</b>Parents and siblings just use WhatsApp</li>
 <li><b>Your Drive, not ours</b>Files and the index stay in your Google account</li>
-<li><b>English, Hinglish, Hindi</b>Replies in the language you write in</li>
+<li><b>English, Hinglish, Hindi</b>Replies in the one each person picks</li>
 </ul>
 </div>
 <div>
-<div class="phone" role="img" aria-label="A WhatsApp chat: a parent sends an LIC policy PDF, the bot files it and offers reminders, then answers a question about the maturity date"><div class="screen">
+<div class="phone" role="img" aria-label="A WhatsApp chat: a parent sends an LIC policy PDF, the bot files it and sets reminders, then answers a question about the maturity date"><div class="screen">
 <div class="bar"><span class="av">FV</span><div><b>Family Vault</b><small>business account</small></div></div>
 <div class="msgs">
 <div class="m o"><div class="doc"><i></i><span>LIC_policy_scan.pdf</span></div><time>10:02</time></div>
-<div class="m i">File ho gaya: LIC Jeevan Anand, Papa.<br>Tareekh note ki: premium 28 Mar, maturity 15 Aug 2031.<time>10:02</time></div>
-<div class="m i">Kya main 30, 7 aur 1 din pehle yaad dila doon?<time>10:02</time></div>
-<div class="btns"><span>Haan</span><span>Nahi</span></div>
-<div class="m o">Haan<time>10:03</time></div>
+<div class="m i">File ho gaya: LIC Jeevan Anand, Papa.<br><br>⏰ Main sabko yaad dilaunga:<br>• premium 28 Mar 2027 (30 din, 7 din aur 1 din pehle)<br>• maturity 15 Aug 2031 (30 din, 7 din aur 1 din pehle)<time>10:02</time></div>
+<div class="btns"><span>Reminder band karo</span></div>
 <div class="m o">Papa ki LIC kab mature hogi?<time>18:40</time></div>
 <div class="m i">Papa ki LIC Jeevan Anand 15 Aug 2031 ko mature hogi. Sum assured ₹5,00,000.<time>18:40</time></div>
 </div>
@@ -171,10 +169,10 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
 {
 const caps=[
 {t:"File any paper you forward",d:"Send a photo or PDF. The bot works out whose it is and what it is (insurance, bank, property, ID, medical, pension, tax), files it under that person in your Drive, and replies with a receipt. If a scan is hard to read, it asks for a clearer one.",s:["(a photo of an FD receipt)","Mummy ka health card"]},
-{t:"Answer questions from the papers",d:"Ask in your own words. It answers from what it read in the paper, and opens the file again when the question needs more detail.",s:["When does Papa's LIC mature?","Dadi ki pension kis bank mein aati hai?","What is the sum assured on the health policy?"]},
+{t:"Answer questions from the papers",d:"Ask in your own words. It answers from what it read in the paper, and opens the file again when the question needs more detail.",s:["When does Papa's LIC mature?","Dadi ki pension kis bank mein aati hai?","¿Cuándo vence el pasaporte de mamá?"]},
 {t:"Send a paper back when you need it",d:"At a bank counter or a hospital desk, ask for the paper and it comes straight to your chat. ID and bank papers come as a Drive link instead, for safety.",s:["Mera LIC bhejo","Send Papa's Aadhaar"]},
 {t:"Remember facts you type",d:"Tell it something worth keeping, such as an id number, a doctor or an address. It saves it to the Facts tab and confirms. Anyone in the family can ask for it later.",s:["Papa ka PAN ABCDE1234F hai","Our doctor is Dr Mehta, 555 0142","Where is the house tax receipt kept?"]},
-{t:"Remind you before deadlines",d:"After filing a paper with dates, it offers reminders with Yes and No buttons. Say yes and everyone is reminded 30, 7 and 1 day before premiums, renewals, maturities and the yearly life certificate.",s:["Haan","No thanks"]},
+{t:"Remind you before deadlines",d:"It works out which dates on a paper matter and sets the reminders itself. Everyone hears 6 months before a passport or licence expires, 30 days before premiums, renewals and maturities, and 2 days before a birthday. One tap turns a reminder off.",s:["Turn off","Reminder band karo"]},
 {t:"Keep the whole family in the loop",d:"When someone files a paper, the other members get a short notice, so a sibling in another country knows Mummy's new policy is in the Vault.",s:[]},
 {t:"A family dashboard on your phone",d:"Send dashboard and you get a sign-in link that works once, for 15 minutes. It opens read-only pages: dates in the next 60 days, recent papers, each parent's papers and facts, search, and an activity log. You stay signed in on that phone for 7 days.",s:["dashboard"]}
 ];
